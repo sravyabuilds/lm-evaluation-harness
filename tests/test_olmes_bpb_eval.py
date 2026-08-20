@@ -17,16 +17,20 @@ def load_suite():
     return json.loads(SUITE_PATH.read_text(encoding="utf-8"))
 
 
-def test_campaign_pins_and_preflights_minerva_math_dependencies():
+def test_campaign_installs_and_preflights_pinned_runtime_dependencies():
     constraints = (CAMPAIGN_PATH / "constraints.txt").read_text(encoding="utf-8")
     runner = (CAMPAIGN_PATH / "run_ray.sh").read_text(encoding="utf-8")
     bootstrap = (CAMPAIGN_PATH / "bootstrap_worker_venv.py").read_text(encoding="utf-8")
 
+    assert "accelerate==1.14.0" in constraints
     assert "antlr4-python3-runtime==4.11.0" in constraints
     assert "math-verify==0.9.0" in constraints
     assert "sympy==1.14.0" in constraints
+    assert "accelerate==1.14.0" in runner
+    assert "accelerate==1.14.0" in bootstrap
     assert "[vllm,math]" in runner
     assert "[vllm,math]" in bootstrap
+    assert "import accelerate" in bootstrap
     assert "import antlr4" in bootstrap
 
 

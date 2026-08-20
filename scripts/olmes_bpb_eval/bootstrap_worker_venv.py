@@ -59,6 +59,7 @@ def install_worker_venv(venv: str, constraints: str, repo: str) -> str:
             constraints,
             "--editable",
             f"{repo}[vllm,math]",
+            "accelerate==1.14.0",
             "openpyxl==3.1.5",
             "ray==2.55.1",
             "setuptools==80.10.2",
@@ -71,6 +72,7 @@ def install_worker_venv(venv: str, constraints: str, repo: str) -> str:
             str(python),
             "-c",
             (
+                "import accelerate\n"
                 "import antlr4, lm_eval, math_verify, ray, sympy, torch, "
                 "transformers, vllm"
             ),
