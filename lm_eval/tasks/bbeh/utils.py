@@ -37,6 +37,11 @@ def doc_to_text(doc: dict) -> str:
     return f"{doc['input'].rstrip()}\n\n{FINAL_ANSWER_SUFFIX}"
 
 
+def bpb_target(doc: dict) -> str:
+    """Return the literal source target, including an empty-list answer ``[]``."""
+    return doc["target"]
+
+
 def strip_latex(response: str) -> str:
     """Strip the wrappers handled by the official BBEH evaluator."""
     if response.startswith("$") and response.endswith("$"):

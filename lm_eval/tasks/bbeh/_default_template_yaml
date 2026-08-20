@@ -3,6 +3,7 @@ output_type: generate_until
 test_split: test
 doc_to_text: !function utils.doc_to_text
 doc_to_target: "{{target}}"
+doc_to_bpb_target: !function utils.bpb_target
 target_delimiter: ""
 process_results: !function utils.process_results
 metric_list:

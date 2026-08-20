@@ -28,6 +28,10 @@ def test_bbeh_official_prompt_suffix():
     assert prompt.endswith('For example, "The answer is: (a)".')
 
 
+def test_bbeh_bpb_target_preserves_literal_empty_list():
+    assert bbeh_utils.bpb_target({"target": "[]"}) == "[]"
+
+
 def test_bbeh_harmonic_mean():
     expected = 2 / (1 / 0.51 + 1 / 0.26)
     assert bbeh_utils.harmonic_mean([0.5, 0.25]) == pytest.approx(expected)
