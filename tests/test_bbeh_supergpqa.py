@@ -110,6 +110,34 @@ def test_supergpqa_falls_back_to_option_content():
     )
 
 
+def test_supergpqa_content_fallback_maps_case_insensitive_match():
+    options = ["Oxidation of nitrate", "Reduction of Nitrite"]
+    response = "Answer: Reduction of nitrite"
+
+    extracted_content = supergpqa_utils.extract_option_content(response, options)
+    assert extracted_content == "Reduction of nitrite"
+    assert extracted_content not in options
+    assert supergpqa_utils.extract_answer(response, options) == ("B", "parsed")
+    record = supergpqa_utils.process_results(
+        {"options": options, "answer_letter": "B"}, [response]
+    )["acc"]
+    assert record[0] == 1.0
+    assert record[5] == "parsed"
+
+
+def test_supergpqa_unmappable_content_fallback_is_a_miss(monkeypatch):
+    monkeypatch.setattr(
+        supergpqa_utils,
+        "extract_option_content",
+        lambda _text, _options: "not a canonical option",
+    )
+
+    assert supergpqa_utils.extract_answer("Answer: anything", ["Alpha", "Beta"]) == (
+        None,
+        "miss",
+    )
+
+
 def test_supergpqa_metrics_match_sample_and_hierarchy_averages():
     records = [
         (1.0, "D1", "F1", "S1", "easy", "parsed"),

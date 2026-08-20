@@ -199,7 +199,23 @@ def extract_answer(text: str, options: Sequence[str]) -> tuple[str | None, str]:
     content = extract_option_content(text, options)
     if content is None:
         return None, "miss"
-    return LETTERS[options.index(content)], "parsed"
+    try:
+        option_index = options.index(content)
+    except ValueError:
+        # Content extraction is intentionally case-insensitive, so the matched
+        # spelling can differ from the canonical dataset option. Resolve it
+        # with the same matching semantics before treating it as a miss.
+        option_index = next(
+            (
+                index
+                for index, option in enumerate(options)
+                if re.fullmatch(re.escape(option), content, re.IGNORECASE)
+            ),
+            None,
+        )
+        if option_index is None:
+            return None, "miss"
+    return LETTERS[option_index], "parsed"
 
 
 Record = tuple[float, str, str, str, str, str]
