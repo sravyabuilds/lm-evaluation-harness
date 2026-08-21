@@ -14,7 +14,7 @@ from lm_eval.tasks.supergpqa import utils as supergpqa_utils
         ("Ok The answer is: (A)", "a", True),
         ("Ok The answer is: **25**\nHere's why.", "25.0", True),
         ("The answer is: [yes]", "yes", True),
-        ("The answer is: can't", "cant", True),
+        ("The answer is: can't", "cant", True),  # codespell:ignore cant
         ("The answer is: yes?", "yes", True),
     ],
 )
