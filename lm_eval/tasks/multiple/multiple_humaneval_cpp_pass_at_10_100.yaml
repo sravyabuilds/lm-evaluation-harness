@@ -1,4 +1,4 @@
-include: _pass_at_10_100.yaml
+include: _pass_at_10_100_yaml
 task: multiple_humaneval_cpp_pass_at_10_100
 dataset_name: humaneval-cpp
 generation_kwargs:

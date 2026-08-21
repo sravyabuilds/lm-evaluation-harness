@@ -1,4 +1,4 @@
-include: _mc_template.yaml
+include: _mc_template_yaml
 task: basic_skills_common_knowledge_mc
 dataset_name: common_knowledge
 dataset_kwargs:

@@ -119,7 +119,7 @@ def test_all_requested_tasks_and_groups_are_registered():
     }.issubset(manager.all_groups)
 
 
-@pytest.mark.parametrize("profile", ["_pass_at_1.yaml", "_pass_at_10_100.yaml"])
+@pytest.mark.parametrize("profile", ["_pass_at_1_yaml", "_pass_at_10_100_yaml"])
 def test_profiles_pin_source_and_dataset(profile):
     config = load_yaml(
         f"lm_eval/tasks/multiple/{profile}", resolve_func=False, recursive=False

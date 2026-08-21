@@ -1,4 +1,4 @@
-include: _pass_at_1.yaml
+include: _pass_at_1_yaml
 task: multiple_humaneval_java
 dataset_name: humaneval-java
 generation_kwargs:

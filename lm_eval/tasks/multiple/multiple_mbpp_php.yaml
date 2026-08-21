@@ -1,4 +1,4 @@
-include: _pass_at_1.yaml
+include: _pass_at_1_yaml
 task: multiple_mbpp_php
 dataset_name: mbpp-php
 generation_kwargs:

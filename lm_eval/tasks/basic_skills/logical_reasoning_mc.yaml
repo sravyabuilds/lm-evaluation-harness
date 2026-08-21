@@ -1,4 +1,4 @@
-include: _mc_template.yaml
+include: _mc_template_yaml
 task: basic_skills_logical_reasoning_mc
 dataset_name: logical_reasoning
 dataset_kwargs:

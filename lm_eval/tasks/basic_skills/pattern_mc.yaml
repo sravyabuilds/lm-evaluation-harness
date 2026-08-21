@@ -1,4 +1,4 @@
-include: _mc_template.yaml
+include: _mc_template_yaml
 task: basic_skills_pattern_mc
 dataset_name: pattern
 dataset_kwargs:

@@ -1,4 +1,4 @@
-include: _mc_template.yaml
+include: _mc_template_yaml
 task: basic_skills_string_operations_mc
 dataset_name: string_operations
 dataset_kwargs:

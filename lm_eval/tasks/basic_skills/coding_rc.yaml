@@ -1,4 +1,4 @@
-include: _rc_template.yaml
+include: _rc_template_yaml
 task: basic_skills_coding_rc
 dataset_name: coding
 dataset_kwargs:
