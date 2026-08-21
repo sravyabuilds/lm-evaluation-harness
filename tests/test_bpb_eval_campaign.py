@@ -170,6 +170,40 @@ def test_summary_uses_sample_weighted_bpb_and_bbeh_adjusted_harmonic():
     assert summary["BPB"] == pytest.approx((1 * 1 + 3 * 2) / 3)
 
 
+def test_summary_honors_the_family_primary_filter():
+    suite = {
+        "models": [{"name": "model"}],
+        "families": [
+            {
+                "name": "gsm8k",
+                "selector": "gsm8k",
+                "primary_metrics": ["exact_match"],
+                "primary_filter": "strict-match",
+                "aggregation": "single",
+            }
+        ],
+    }
+    rows = [
+        {
+            "Model": "model",
+            "Family": "gsm8k",
+            "Task": "gsm8k",
+            "Metric": "exact_match",
+            "Filter": filter_name,
+            "Value": value,
+            "Samples": 10,
+        }
+        for filter_name, value in (
+            ("flexible-extract", 0.8),
+            ("strict-match", 0.5),
+        )
+    ]
+
+    summary = build_summary(rows, suite)[0]
+
+    assert summary["Original Value"] == 0.5
+
+
 def test_multipl_e_summary_marks_bpb_unavailable():
     suite = {
         "models": [{"name": "model"}],

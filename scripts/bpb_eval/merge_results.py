@@ -364,11 +364,15 @@ def _bbeh_adjusted_harmonic(rows: list[dict[str, Any]]) -> float | None:
 
 
 def _one_metric_row_per_task(
-    rows: list[dict[str, Any]], metric: str
+    rows: list[dict[str, Any]],
+    metric: str,
+    filter_name: str | None = None,
 ) -> list[dict[str, Any]]:
     by_task: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        if row["Metric"] == metric:
+        if row["Metric"] == metric and (
+            filter_name is None or row["Filter"] == filter_name
+        ):
             by_task[row["Task"]].append(row)
     selected = []
     for task_rows in by_task.values():
@@ -392,7 +396,11 @@ def _original_rows(
         return "; ".join(labels), selected
 
     for candidate in family["primary_metrics"]:
-        candidate_rows = _one_metric_row_per_task(family_rows, candidate)
+        candidate_rows = _one_metric_row_per_task(
+            family_rows,
+            candidate,
+            family.get("primary_filter"),
+        )
         if candidate_rows:
             return candidate, candidate_rows
     return None, []

@@ -33,7 +33,7 @@
     {"name": "winogrande", "selector": "winogrande", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 2},
     {"name": "mmlu", "selector": "mmlu", "bpb_selector": "mmlu_continuation", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
     {"name": "mmlu_pro", "selector": "mmlu_pro", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 70},
-    {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "single", "weight": 8},
+    {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "primary_metrics": ["exact_match"], "primary_filter": "strict-match", "aggregation": "single", "weight": 8},
     {"name": "math", "selector": "minerva_math", "phase": "non_code", "primary_metrics": ["math_verify", "exact_match"], "aggregation": "micro", "weight": 35},
     {"name": "humaneval", "selector": "humaneval", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 8},
     {"name": "mbpp", "selector": "mbpp", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 15},
