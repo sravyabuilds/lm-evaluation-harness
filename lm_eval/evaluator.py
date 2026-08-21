@@ -208,8 +208,8 @@ def simple_evaluate(
             If set to None, the seed of generator will be set to None.
         confirm_run_unsafe_code (bool): Whether to confirm running tasks marked
             as unsafe (e.g. code execution tasks).
-        compute_bpb (bool): Add teacher-forced OLMES macro BPB and pooled corpus
-            BPB to each task while retaining its original metrics.
+        compute_bpb (bool): Add mean per-example byte-normalized teacher-forced
+            gold-continuation NLL to each task while retaining original metrics.
         metadata (dict | None): Additional metadata to be added to the task
             manager. Will get passed to the download function of the task.
 

@@ -12,10 +12,10 @@ results_dir=$2
 shift 2
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-eval_venv="${OLMES_BPB_VENV:-${repo_root}/../.lm-eval-qwen35-ray-venv}"
-worker_venv="${OLMES_BPB_WORKER_VENV:-${repo_root}/../.lm-eval-qwen35-worker-venv}"
-constraints="${repo_root}/scripts/olmes_bpb_eval/constraints.txt"
-base_python="${OLMES_BPB_PYTHON:-/opt/venv/bin/python3}"
+eval_venv="${BPB_EVAL_VENV:-${repo_root}/../.lm-eval-qwen35-ray-venv}"
+worker_venv="${BPB_EVAL_WORKER_VENV:-${repo_root}/../.lm-eval-qwen35-worker-venv}"
+constraints="${repo_root}/scripts/bpb_eval/constraints.txt"
+base_python="${BPB_EVAL_PYTHON:-/opt/venv/bin/python3}"
 
 if [[ ! -x "${eval_venv}/bin/python" ]]; then
   uv venv --clear --python "${base_python}" "${eval_venv}"
@@ -30,13 +30,13 @@ uv pip install \
   setuptools==80.10.2
 
 "${eval_venv}/bin/python" \
-  "${repo_root}/scripts/olmes_bpb_eval/bootstrap_worker_venv.py" \
+  "${repo_root}/scripts/bpb_eval/bootstrap_worker_venv.py" \
   --venv "${worker_venv}" \
   --constraints "${constraints}" \
   --repo "${repo_root}"
 
 exec "${eval_venv}/bin/python" \
-  "${repo_root}/scripts/olmes_bpb_eval/ray_driver.py" \
+  "${repo_root}/scripts/bpb_eval/ray_driver.py" \
   --phase "${phase}" \
   --results-dir "${results_dir}" \
   --worker-python "${worker_venv}/bin/python" \

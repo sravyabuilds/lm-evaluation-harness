@@ -28,8 +28,25 @@ def test_bbeh_official_prompt_suffix():
     assert prompt.endswith('For example, "The answer is: (a)".')
 
 
+def test_bbeh_bpb_uses_raw_input_with_direct_answer_prefix():
+    assert bbeh_utils.bpb_text({"input": "Question?\n", "target": "yes"}) == (
+        "Question?\n\nAnswer:"
+    )
+
+
 def test_bbeh_bpb_target_preserves_literal_empty_list():
     assert bbeh_utils.bpb_target({"target": "[]"}) == "[]"
+
+
+@pytest.mark.parametrize("target", ["(B)", "B"])
+def test_bbeh_bpb_target_expands_option_label(target):
+    doc = {
+        "input": "Which answer?\n(A) Alpha\n(B) Beta value\n(C) Gamma",
+        "target": target,
+    }
+
+    assert bbeh_utils.bpb_target(doc) == "Beta value"
+    assert bbeh_utils.bpb_text(doc) == "Which answer?\n\nAnswer:"
 
 
 def test_bbeh_harmonic_mean():

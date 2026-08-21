@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-from scripts.olmes_bpb_eval.merge_results import (
+from scripts.bpb_eval.merge_results import (
     build_summary,
     extract_rows,
     manifest_rows,
@@ -62,14 +62,12 @@ def result(*, effective=2376, original=2376, dataset_revision=DATASET_REVISION):
                 "alias": "arc_easy",
                 "acc,none": 0.5,
                 "acc_norm,none": 0.6,
-                "bpb_macro,none": 1.25,
-                "bpb_total_loglikelihood,none": -10.0,
-                "bpb_total_bytes,none": 20,
+                "bpb,none": 1.25,
                 "sample_len": effective,
             }
         },
         "n-samples": {"arc_easy": {"effective": effective, "original": original}},
-        "olmes_bpb_runtime": {
+        "bpb_eval_runtime": {
             "git_commit": "commit",
             "git_dirty": False,
             "source_snapshot_sha256": "snapshot",
@@ -207,14 +205,14 @@ def test_duplicate_task_across_shards_is_rejected():
 
 def test_dirty_or_mixed_source_snapshots_are_rejected():
     dirty = result()
-    dirty["olmes_bpb_runtime"]["git_dirty"] = True
+    dirty["bpb_eval_runtime"]["git_dirty"] = True
     with pytest.raises(ValueError, match="dirty Git tree"):
         validate_results([dirty], suite(), FAMILY_BY_TASK)
 
     second_shard = copy.deepcopy(result())
     second_shard["results"] = {}
     second_shard["n-samples"] = {}
-    second_shard["olmes_bpb_runtime"]["source_snapshot_sha256"] = "other"
+    second_shard["bpb_eval_runtime"]["source_snapshot_sha256"] = "other"
     with pytest.raises(ValueError, match="multiple lm-eval source identities"):
         validate_results(
             [result(), second_shard],
@@ -226,7 +224,7 @@ def test_dirty_or_mixed_source_snapshots_are_rejected():
 
 def test_wrong_runtime_package_version_is_rejected():
     shard = result()
-    shard["olmes_bpb_runtime"]["packages"]["transformers"] = "wrong"
+    shard["bpb_eval_runtime"]["packages"]["transformers"] = "wrong"
 
     with pytest.raises(ValueError, match="do not match constraints"):
         validate_results([shard], suite(), FAMILY_BY_TASK)
@@ -264,8 +262,7 @@ def test_workbook_has_review_tabs_and_exact_column_order(tmp_path):
             "Original Metric": "acc_norm",
             "Original Value": 0.5,
             "Original Aggregation": "single",
-            "BPB Macro": 1.0,
-            "BPB Corpus": 0.9,
+            "BPB": 1.0,
             "Leaf Tasks": 1,
             "Status / Notes": "Complete",
         }

@@ -1,4 +1,4 @@
-# OLMES BPB evaluation campaign
+# BPB evaluation campaign
 
 This directory defines the reproducible Qwen3.5 evaluation campaign requested
 for the 22 benchmark families in `suite.json`, plus the separately requested
@@ -24,21 +24,19 @@ manifest.
 
 ## Metrics
 
-`--compute-bpb` keeps every task's original metric and adds:
-
-- `bpb_macro`: the OLMES mean of per-example negative log-likelihood divided by
-  UTF-8 bytes and `ln(2)`;
-- `bits_per_byte_corr`: the OLMES-compatible name for the same benchmark value;
-- `bpb_corpus`: pooled negative log-likelihood divided by pooled UTF-8 bytes and
-  `ln(2)`.
+`--compute-bpb` keeps every task's original metric and adds one `bpb` metric:
+each example's teacher-forced gold-continuation negative log-likelihood is
+divided by that continuation's UTF-8 byte length and `ln(2)`, then examples are
+averaged with equal weight. There is no pooled corpus-level BPB variant.
 
 MultiPL-E is the principled exception. Its official release has prompts and
 tests but no canonical translated reference completions, so BPB is undefined
 and reported as N/A. Its tests are never substituted as a fake BPB target.
 
-For both Basic Skills prompt forms (RC and MC), the pinned OLMES task
-registration uses `acc_per_token` as the original headline metric. Raw `acc`
-remains available as a diagnostic metric.
+For both Basic Skills prompt forms (RC and MC), the migrated task registration
+uses `acc_per_token` as the original headline metric. Raw `acc` remains
+available as a diagnostic metric. BPB uses only the RC forms, whose targets are
+natural answer continuations rather than answer labels.
 
 ## Ray launch
 
@@ -46,8 +44,8 @@ The launch is non-interactive and uses one GPU per shard. A smoke run should be
 completed before a full phase:
 
 ```bash
-scripts/olmes_bpb_eval/run_ray.sh smoke /mnt/shared/sravya/olmes-bpb/smoke --limit 2
-scripts/olmes_bpb_eval/run_ray.sh non_code /mnt/shared/sravya/olmes-bpb/full
+scripts/bpb_eval/run_ray.sh smoke /mnt/shared/sravya/bpb/smoke --limit 2
+scripts/bpb_eval/run_ray.sh non_code /mnt/shared/sravya/bpb/full
 ```
 
 The two pinned models run concurrently with eight replicas each by default,
@@ -59,9 +57,9 @@ Gated families can be split from the public-data run without changing the
 release suite or colliding with its result files:
 
 ```bash
-scripts/olmes_bpb_eval/run_ray.sh non_code results \
+scripts/bpb_eval/run_ray.sh non_code results \
   --exclude-family gpqa --shard-prefix non-code-public
-scripts/olmes_bpb_eval/run_ray.sh non_code results \
+scripts/bpb_eval/run_ray.sh non_code results \
   --include-family gpqa --shard-prefix gpqa
 ```
 
@@ -74,12 +72,12 @@ requires the JSONL adapter documented in `lm_eval/tasks/multiple/README.md`.
 After fetching the shard directory, build the spreadsheet with:
 
 ```bash
-python scripts/olmes_bpb_eval/merge_results.py \
+python scripts/bpb_eval/merge_results.py \
   --results-dir results \
-  --output qwen35-olmes-bpb.xlsx
+  --output qwen35-bpb.xlsx
 ```
 
 The workbook contains family summaries, every original/BPB leaf-task metric,
 and the complete pin/runtime manifest. The exporter computes the official BBEH
-adjusted harmonic mean from the 23 per-task accuracies and exact family corpus
-BPB from pooled log-likelihood and byte totals.
+adjusted harmonic mean from the 23 per-task accuracies and family BPB as the
+sample-weighted mean of leaf-task BPB values.

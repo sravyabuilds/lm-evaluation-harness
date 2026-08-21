@@ -7,6 +7,8 @@ validation_split: null
 test_split: train
 doc_to_text: !function utils.doc_to_text
 doc_to_target: "{{answer_letter}}"
+doc_to_bpb_text: !function utils.bpb_text
+doc_to_bpb_target: !function utils.bpb_target
 target_delimiter: ""
 process_results: !function utils.process_results
 metric_list:

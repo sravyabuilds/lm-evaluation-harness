@@ -10,6 +10,7 @@ fewshot_config:
 output_type: generate_until
 doc_to_text: !function utils.doc_to_text
 doc_to_target: answer
+doc_to_bpb_text: !function utils.bpb_text
 doc_to_bpb_target: !function utils.bpb_target
 filter_list:
   - name: "custom-extract"

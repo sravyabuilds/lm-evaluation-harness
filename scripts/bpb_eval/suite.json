@@ -1,5 +1,5 @@
 {
-  "suite_id": "olmes-bpb-22-plus-basic-skills-v1",
+  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v2",
   "description": "The requested 22 benchmark families plus OLMES Basic Skills; MRCR and RULER are intentionally excluded.",
   "excluded": ["mrcr", "ruler"],
   "models": [
@@ -16,6 +16,7 @@
     {
       "name": "basic_skills",
       "selector": "basic_skills",
+      "bpb_selector": "basic_skills_rc",
       "phase": "non_code",
       "primary_metrics": ["acc_per_token"],
       "primary_metric_by_task_suffix": {"_rc": "acc_per_token", "_mc": "acc_per_token"},
@@ -30,7 +31,7 @@
     {"name": "piqa", "selector": "piqa", "phase": "non_code", "primary_metrics": ["acc_norm", "acc"], "aggregation": "single", "weight": 1},
     {"name": "socialiqa", "selector": "social_iqa", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 1},
     {"name": "winogrande", "selector": "winogrande", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 2},
-    {"name": "mmlu", "selector": "mmlu", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
+    {"name": "mmlu", "selector": "mmlu", "bpb_selector": "mmlu_continuation", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
     {"name": "mmlu_pro", "selector": "mmlu_pro", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 70},
     {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "single", "weight": 8},
     {"name": "math", "selector": "minerva_math", "phase": "non_code", "primary_metrics": ["math_verify", "exact_match"], "aggregation": "micro", "weight": 35},

@@ -37,8 +37,13 @@ fewshot_to_text = partial(format_cot_example, including_answer=False)
 fewshot_to_target = partial(format_cot_target, including_answer=True)
 
 
+def bpb_text(example: dict) -> str:
+    """Return the question-only context used for natural-continuation BPB."""
+    return f"Question: {example['question']}\nAnswer:"
+
+
 def bpb_target(example: dict) -> str:
-    """Return the correct option text used by OLMES gold-BPB scoring."""
+    """Return the full text of the correct answer choice."""
     return example["options"][example["answer_index"]]
 
 

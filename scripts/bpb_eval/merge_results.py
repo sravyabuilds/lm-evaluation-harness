@@ -15,18 +15,11 @@ from lm_eval.tasks import TaskManager
 
 
 try:
-    from scripts.olmes_bpb_eval.ray_driver import resolve_leaves
+    from scripts.bpb_eval.ray_driver import resolve_leaves
 except ModuleNotFoundError:  # direct ``python scripts/.../merge_results.py``
     from ray_driver import resolve_leaves
 
 
-BPB_METRICS = {
-    "bpb_macro",
-    "bits_per_byte_corr",
-    "bpb_corpus",
-    "bpb_total_loglikelihood",
-    "bpb_total_bytes",
-}
 BOOKKEEPING_RESULT_KEYS = {"alias", "name", "sample_count", "sample_len"}
 PER_VARIANT_NOTE = "See Task Metrics for source GPQA variants"
 CONSTRAINTS = Path(__file__).with_name("constraints.txt")
@@ -82,7 +75,13 @@ def task_family_map(suite: dict[str, Any]) -> dict[str, str]:
     manager = TaskManager()
     mapping = {}
     for family in suite["families"]:
-        for task in resolve_leaves(manager, family["selector"]):
+        selectors = [family["selector"]]
+        if family.get("compute_bpb", True):
+            selectors.append(family.get("bpb_selector", family["selector"]))
+        tasks = {
+            task for selector in selectors for task in resolve_leaves(manager, selector)
+        }
+        for task in tasks:
             previous = mapping.setdefault(task, family["name"])
             if previous != family["name"]:
                 raise ValueError(f"Task {task} belongs to two suite families")
@@ -212,9 +211,9 @@ def validate_results(
                     f"{expected_revision!r}"
                 )
 
-        runtime = result.get("olmes_bpb_runtime")
+        runtime = result.get("bpb_eval_runtime")
         if not isinstance(runtime, dict):
-            raise TypeError(f"{model}: result does not expose an OLMES BPB runtime")
+            raise TypeError(f"{model}: result does not expose a BPB runtime")
         if runtime.get("git_dirty") is not False:
             raise ValueError(f"{model}: result was produced from a dirty Git tree")
         git_commit = runtime.get("git_commit")
@@ -403,8 +402,16 @@ def build_summary(
     rows: list[dict[str, Any]], suite: dict[str, Any]
 ) -> list[dict[str, Any]]:
     manager = TaskManager()
-    expected_by_family = {
+    expected_original_by_family = {
         family["name"]: set(resolve_leaves(manager, family["selector"]))
+        for family in suite["families"]
+    }
+    expected_bpb_by_family = {
+        family["name"]: (
+            set(resolve_leaves(manager, family.get("bpb_selector", family["selector"])))
+            if family.get("compute_bpb", True)
+            else set()
+        )
         for family in suite["families"]
     }
     grouped: defaultdict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -415,7 +422,13 @@ def build_summary(
     for model in [model["name"] for model in suite["models"]]:
         for family in suite["families"]:
             family_rows = grouped.get((model, family["name"]), [])
-            original_metric, original_rows = _original_rows(family_rows, family)
+            expected_original_tasks = expected_original_by_family[family["name"]]
+            expected_bpb_tasks = expected_bpb_by_family[family["name"]]
+            expected_tasks = expected_original_tasks | expected_bpb_tasks
+            original_metric, original_rows = _original_rows(
+                [row for row in family_rows if row["Task"] in expected_original_tasks],
+                family,
+            )
 
             aggregation = family["aggregation"]
             if aggregation == "single":
@@ -433,42 +446,26 @@ def build_summary(
             else:
                 original_value = _weighted(original_rows)
 
-            macro_rows = _one_metric_row_per_task(family_rows, "bpb_macro")
-            total_ll_rows = _one_metric_row_per_task(
-                family_rows, "bpb_total_loglikelihood"
+            bpb_rows = _one_metric_row_per_task(
+                [row for row in family_rows if row["Task"] in expected_bpb_tasks],
+                "bpb",
             )
-            total_byte_rows = _one_metric_row_per_task(family_rows, "bpb_total_bytes")
-            bpb_macro = _weighted(macro_rows)
-            total_ll = sum(row["Value"] for row in total_ll_rows)
-            total_bytes = sum(row["Value"] for row in total_byte_rows)
-            bpb_corpus = (
-                -total_ll / (total_bytes * math.log(2)) if total_bytes else None
-            )
-            expected_tasks = expected_by_family[family["name"]]
+            bpb = _weighted(bpb_rows)
             observed_tasks = {row["Task"] for row in family_rows}
             original_tasks = {row["Task"] for row in original_rows}
-            bpb_tasks = {row["Task"] for row in macro_rows}
-            bpb_total_tasks = {row["Task"] for row in total_ll_rows}.intersection(
-                row["Task"] for row in total_byte_rows
-            )
+            bpb_tasks = {row["Task"] for row in bpb_rows}
             missing_parts = []
             if expected_tasks - observed_tasks:
                 missing_parts.append(
                     f"task rows {len(observed_tasks)}/{len(expected_tasks)}"
                 )
-            if expected_tasks - original_tasks:
+            if expected_original_tasks - original_tasks:
                 missing_parts.append(
-                    f"original metrics {len(original_tasks)}/{len(expected_tasks)}"
+                    "original metrics "
+                    f"{len(original_tasks)}/{len(expected_original_tasks)}"
                 )
-            if family.get("compute_bpb", True):
-                if expected_tasks - bpb_tasks:
-                    missing_parts.append(
-                        f"macro BPB {len(bpb_tasks)}/{len(expected_tasks)}"
-                    )
-                if expected_tasks - bpb_total_tasks:
-                    missing_parts.append(
-                        f"corpus BPB totals {len(bpb_total_tasks)}/{len(expected_tasks)}"
-                    )
+            if family.get("compute_bpb", True) and expected_bpb_tasks - bpb_tasks:
+                missing_parts.append(f"BPB {len(bpb_tasks)}/{len(expected_bpb_tasks)}")
             revision_rows = [
                 row for row in family_rows if "Dataset Revision Status" in row
             ]
@@ -488,8 +485,7 @@ def build_summary(
                 else "Incomplete: " + ", ".join(missing_parts)
             )
             if not family.get("compute_bpb", True):
-                bpb_macro = None
-                bpb_corpus = None
+                bpb = None
                 bpb_status = family.get("bpb_status", "BPB N/A")
                 status = bpb_status if not missing_parts else f"{bpb_status}; {status}"
             if aggregation == "per_variant" and family_rows:
@@ -503,8 +499,7 @@ def build_summary(
                     "Original Metric": original_metric,
                     "Original Value": original_value,
                     "Original Aggregation": aggregation,
-                    "BPB Macro": bpb_macro,
-                    "BPB Corpus": bpb_corpus,
+                    "BPB": bpb,
                     "Leaf Tasks": len({row["Task"] for row in family_rows}),
                     "Status / Notes": status,
                 }
@@ -544,7 +539,7 @@ def manifest_rows(
     for name, revision in suite["source_revisions"].items():
         rows.append({"Category": "source", "Name": name, "Pinned Value": revision})
     runtimes = {
-        json.dumps(result.get("olmes_bpb_runtime", {}), sort_keys=True)
+        json.dumps(result.get("bpb_eval_runtime", {}), sort_keys=True)
         for result in results
     }
     for index, runtime in enumerate(sorted(runtimes), start=1):

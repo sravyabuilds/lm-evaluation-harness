@@ -167,8 +167,8 @@ class Run(SubCommand):
             action="store_true",
             default=argparse.SUPPRESS,
             help=(
-                "Report OLMES macro BPB and pooled corpus BPB alongside each "
-                "task's original metrics"
+                "Report mean per-example gold-continuation NLL normalized by "
+                "UTF-8 bytes alongside each task's original metrics"
             ),
         )
 

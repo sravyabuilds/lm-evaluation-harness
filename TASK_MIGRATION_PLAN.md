@@ -1,4 +1,4 @@
-# Qwen3.5 OLMES-BPB evaluation plan
+# Qwen3.5 BPB evaluation plan
 
 Audit date: 2026-08-20
 
@@ -8,7 +8,7 @@ Baselines:
 - `allenai/olmes@5a51f502d463b8cdc4a2dcad7d7096c41ff1197e`
 
 The executable campaign definition is
-`scripts/olmes_bpb_eval/suite.json`. It is authoritative when this document and
+`scripts/bpb_eval/suite.json`. It is authoritative when this document and
 the code differ.
 
 ## Scope and completion criteria
@@ -45,7 +45,7 @@ Evaluate these 22 requested families plus OLMES Basic Skills on the pinned
 MRCR and RULER are explicitly excluded. Completion requires:
 
 1. each task's source-native metric without changed prompts or grading;
-2. OLMES macro BPB and pooled corpus BPB over the exact canonical target;
+2. equal-weight mean per-example BPB over the exact canonical target;
 3. immutable model, tokenizer, dataset, source, and runtime pins;
 4. local validation, scorer parity tests, and a two-example B200 smoke run;
 5. full results in a native Google Sheet with leaf metrics and provenance;
@@ -79,19 +79,18 @@ For prompt `x`, canonical continuation `y`, and natural-log likelihood `L`:
 
 ```text
 example_bpb = -L / (len(y.encode("utf-8")) * ln(2))
-bpb_macro   = mean(example_bpb)
-bpb_corpus  = -sum(L) / (sum(len(y.encode("utf-8"))) * ln(2))
+bpb         = mean(example_bpb)
 ```
 
-`bpb_macro` is OLMES benchmark `bits_per_byte_corr`: every example has equal
-weight. `bpb_corpus` is the standard pooled-corpus definition used by OLMES's
-separate perplexity path. They differ whenever target byte lengths differ.
+Every example has equal weight. There is no pooled corpus-level BPB result.
 
-Multiple-choice tasks reuse the likelihood of the correct option. Generative
-tasks add one teacher-forced gold request while preserving the generation used
-by the original metric. Canonical code solutions, never test suites, are used
-for HumanEval, MBPP, EvalPlus, and CRUXEval. Exact UTF-8 byte counts and exact
-backend continuation-token counts are retained as request metadata.
+Multiple-choice tasks use an audited, natural-language gold continuation rather
+than an answer label, adding an auxiliary likelihood request when that differs
+from the original metric's prompt. Generative tasks add one teacher-forced gold
+request while preserving the generation used by the original metric. Canonical
+code solutions, never test suites, are used for HumanEval, MBPP, EvalPlus, and
+CRUXEval. Exact UTF-8 byte counts and exact backend continuation-token counts
+are retained as request metadata.
 
 ## What is pinned
 
@@ -100,7 +99,7 @@ Pinning is enforcement, not just a note in a README:
 - model and tokenizer revisions are passed to the backend;
 - dataset revisions are passed in task `dataset_kwargs`;
 - source URLs contain immutable Git commits;
-- `scripts/olmes_bpb_eval/constraints.txt` requires exact tested package
+- `scripts/bpb_eval/constraints.txt` requires exact tested package
   versions;
 - each result records the lm-eval commit, dirty state, complete source snapshot
   hash, task config, seeds, backend settings, and installed versions.

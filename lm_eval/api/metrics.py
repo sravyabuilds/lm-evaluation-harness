@@ -41,16 +41,10 @@ def sum_agg(items):
     return sum(items)
 
 
-@register_aggregation("bpb_macro")
-def bpb_macro(items):
-    """Unweighted mean of per-example bits per UTF-8 byte (OLMES style)."""
+@register_aggregation("bpb")
+def bpb(items):
+    """Mean per-example negative log-likelihood in bits per UTF-8 byte."""
     return mean(items)
-
-
-@register_aggregation("bpb_corpus")
-def bpb_corpus(items):
-    """Corpus BPB from ``(loglikelihood, byte_count)`` sample pairs."""
-    return -weighted_mean(items) / math.log(2)
 
 
 @register_aggregation("median")
@@ -333,52 +327,12 @@ def bits_per_byte_fn(items):  # This is a passthrough function
 
 
 @register_metric(
-    metric="bpb_macro",
+    metric="bpb",
     higher_is_better=False,
     output_type=["loglikelihood", "multiple_choice", "generate_until"],
-    aggregation="bpb_macro",
+    aggregation="bpb",
 )
-def bpb_macro_fn(items):  # This is a passthrough function
-    return items
-
-
-@register_metric(
-    metric="bits_per_byte_corr",
-    higher_is_better=False,
-    output_type=["loglikelihood", "multiple_choice", "generate_until"],
-    aggregation="bpb_macro",
-)
-def bits_per_byte_corr_fn(items):  # This is a passthrough function
-    return items
-
-
-@register_metric(
-    metric="bpb_corpus",
-    higher_is_better=False,
-    output_type=["loglikelihood", "multiple_choice", "generate_until"],
-    aggregation="bpb_corpus",
-)
-def bpb_corpus_fn(items):  # This is a passthrough function
-    return items
-
-
-@register_metric(
-    metric="bpb_total_loglikelihood",
-    higher_is_better=False,
-    output_type=["loglikelihood", "multiple_choice", "generate_until"],
-    aggregation="sum",
-)
-def bpb_total_loglikelihood_fn(items):  # This is a passthrough function
-    return items
-
-
-@register_metric(
-    metric="bpb_total_bytes",
-    higher_is_better=False,
-    output_type=["loglikelihood", "multiple_choice", "generate_until"],
-    aggregation="sum",
-)
-def bpb_total_bytes_fn(items):  # This is a passthrough function
+def bpb_fn(items):  # This is a passthrough function
     return items
 
 

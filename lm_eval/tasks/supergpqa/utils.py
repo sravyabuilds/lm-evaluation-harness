@@ -135,6 +135,17 @@ def doc_to_text_five_shot(doc: dict[str, Any]) -> str:
     return FIVE_SHOT_TEMPLATE.format(question_block(doc))
 
 
+def bpb_text(doc: dict[str, Any]) -> str:
+    """Return the question-only context used for natural-continuation BPB."""
+    return f"Question: {doc['question']}\nAnswer:"
+
+
+def bpb_target(doc: dict[str, Any]) -> str:
+    """Return the full text of the correct answer choice."""
+    answer_index = LETTERS.index(doc["answer_letter"])
+    return doc["options"][answer_index]
+
+
 def _answer_patterns(option_labels: str) -> tuple[str, ...]:
     wrappers = r"[\*\$\{(\[\\]*?(?:(?:\\boxed|\\mathbf|\\mathrm|\\text)\{?)*"
     suffix = r"(?:\\?\}?\$?\)?\]?\}?)*(?:[\s:\.\*)]|$)"

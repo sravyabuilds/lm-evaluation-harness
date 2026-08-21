@@ -127,7 +127,7 @@ class EvaluatorConfig:
     compute_bpb: bool = field(
         default=False,
         metadata={
-            "help": "Report OLMES macro BPB and pooled corpus BPB with original metrics"
+            "help": "Report mean per-example byte-normalized gold-continuation NLL"
         },
     )
 

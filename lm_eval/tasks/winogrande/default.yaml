@@ -9,6 +9,9 @@ validation_split: validation
 doc_to_text: !function preprocess_winogrande.doc_to_text
 doc_to_target: !function preprocess_winogrande.doc_to_target
 doc_to_choice: !function preprocess_winogrande.doc_to_choice
+doc_to_bpb_text: !function preprocess_winogrande.bpb_text
+doc_to_bpb_target: !function preprocess_winogrande.bpb_target
+bpb_target_delimiter: ""
 should_decontaminate: true
 doc_to_decontamination_query: sentence
 metric_list:

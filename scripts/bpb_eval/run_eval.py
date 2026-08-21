@@ -167,8 +167,8 @@ def main() -> None:
     )
     if results is None:
         raise RuntimeError("lm-eval returned no rank-zero results")
-    results["olmes_bpb_runtime"] = runtime_manifest()
-    results["olmes_bpb_shard"] = {
+    results["bpb_eval_runtime"] = runtime_manifest()
+    results["bpb_eval_shard"] = {
         "tasks": args.tasks.split(","),
         "compute_bpb": args.compute_bpb,
     }

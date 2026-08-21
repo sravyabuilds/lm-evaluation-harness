@@ -1,15 +1,14 @@
 import json
-import math
 from pathlib import Path
 
 import pytest
 
-from scripts.olmes_bpb_eval.merge_results import build_summary
-from scripts.olmes_bpb_eval.ray_driver import build_shards
-from scripts.olmes_bpb_eval.run_eval import ROOT, _git, _source_snapshot_sha256
+from scripts.bpb_eval.merge_results import build_summary
+from scripts.bpb_eval.ray_driver import build_shards
+from scripts.bpb_eval.run_eval import ROOT, _git, _source_snapshot_sha256
 
 
-SUITE_PATH = Path(__file__).parents[1] / "scripts" / "olmes_bpb_eval" / "suite.json"
+SUITE_PATH = Path(__file__).parents[1] / "scripts" / "bpb_eval" / "suite.json"
 CAMPAIGN_PATH = SUITE_PATH.parent
 
 
@@ -58,10 +57,17 @@ def test_suite_has_requested_22_families_plus_basic_skills():
 def test_non_code_shards_resolve_to_unique_leaf_tasks():
     shards, family_by_task = build_shards(load_suite(), "non_code", 8)
     tasks = [task for shard in shards for task in shard["tasks"]]
+    bpb_mode = {
+        task: shard["compute_bpb"] for shard in shards for task in shard["tasks"]
+    }
 
     assert len(shards) == 8
     assert len(tasks) == len(set(tasks)) == len(family_by_task)
-    assert all(shard["compute_bpb"] for shard in shards)
+    assert {shard["compute_bpb"] for shard in shards} == {True, False}
+    assert bpb_mode["basic_skills_arithmetic_rc"] is True
+    assert bpb_mode["basic_skills_arithmetic_mc"] is False
+    assert bpb_mode["mmlu_abstract_algebra"] is False
+    assert bpb_mode["mmlu_abstract_algebra_continuation"] is True
     assert not any("ruler" in task or "mrcr" in task for task in tasks)
 
 
@@ -103,7 +109,9 @@ def test_basic_skills_summary_uses_rc_and_mc_source_headlines():
         ("basic_skills_arithmetic_rc", 0.25, 0.9),
         ("basic_skills_arithmetic_mc", 0.8, 0.5),
     ):
-        for metric, value in (("acc_per_token", acc_per_token), ("acc", acc)):
+        metrics = [("acc_per_token", acc_per_token), ("acc", acc)]
+        metrics.append(("bpb", 1.5 if task.endswith("_rc") else 999.0))
+        for metric, value in metrics:
             rows.append(
                 {
                     "Model": "model",
@@ -120,9 +128,10 @@ def test_basic_skills_summary_uses_rc_and_mc_source_headlines():
 
     assert summary["Original Metric"] == ("acc_per_token (_rc); acc_per_token (_mc)")
     assert summary["Original Value"] == pytest.approx(0.525)
+    assert summary["BPB"] == pytest.approx(1.5)
 
 
-def test_summary_uses_exact_bpb_totals_and_bbeh_adjusted_harmonic():
+def test_summary_uses_sample_weighted_bpb_and_bbeh_adjusted_harmonic():
     suite = {
         "models": [{"name": "model"}],
         "families": [
@@ -135,15 +144,13 @@ def test_summary_uses_exact_bpb_totals_and_bbeh_adjusted_harmonic():
         ],
     }
     rows = []
-    for task, acc, ll, num_bytes, samples in (
-        ("bbeh_a", 0.0, -math.log(2), 1, 1),
-        ("bbeh_b", 0.5, -12 * math.log(2), 4, 2),
+    for task, acc, task_bpb, samples in (
+        ("bbeh_boardgame_qa", 0.0, 1.0, 1),
+        ("bbeh_boolean_expressions", 0.5, 3.0, 2),
     ):
         for metric, value in (
             ("bbeh_acc", acc),
-            ("bpb_macro", -ll / (num_bytes * math.log(2))),
-            ("bpb_total_loglikelihood", ll),
-            ("bpb_total_bytes", num_bytes),
+            ("bpb", task_bpb),
         ):
             rows.append(
                 {
@@ -160,8 +167,7 @@ def test_summary_uses_exact_bpb_totals_and_bbeh_adjusted_harmonic():
     summary = build_summary(rows, suite)[0]
 
     assert summary["Original Value"] == pytest.approx(2 / (100 + 1 / 0.51))
-    assert summary["BPB Macro"] == pytest.approx((1 * 1 + 3 * 2) / 3)
-    assert summary["BPB Corpus"] == pytest.approx(13 / 5)
+    assert summary["BPB"] == pytest.approx((1 * 1 + 3 * 2) / 3)
 
 
 def test_multipl_e_summary_marks_bpb_unavailable():
@@ -193,6 +199,5 @@ def test_multipl_e_summary_marks_bpb_unavailable():
     summary = build_summary(rows, suite)[0]
 
     assert summary["Original Value"] == 0.25
-    assert summary["BPB Macro"] is None
-    assert summary["BPB Corpus"] is None
+    assert summary["BPB"] is None
     assert summary["Status / Notes"].startswith("N/A")

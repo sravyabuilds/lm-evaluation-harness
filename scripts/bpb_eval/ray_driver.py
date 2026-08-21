@@ -55,7 +55,14 @@ def resolve_leaves(manager: TaskManager, selector: str) -> list[str]:
     leaves: list[str] = []
     seen: set[str] = set()
 
-    def visit(name: str) -> None:
+    def visit(name: str | dict[str, Any]) -> None:
+        if isinstance(name, dict):
+            children = name.get("task", [])
+            if isinstance(children, str):
+                children = [children]
+            for child in children:
+                visit(child)
+            return
         if name in seen:
             return
         seen.add(name)
@@ -133,16 +140,27 @@ def build_shards(
     weighted_tasks: list[tuple[float, str, bool]] = []
     task_families: dict[str, str] = {}
     for family in families:
-        leaves = resolve_leaves(manager, family["selector"])
-        compute_bpb = family.get("compute_bpb", True)
-        for leaf in leaves:
+        original_leaves = resolve_leaves(manager, family["selector"])
+        compute_family_bpb = family.get("compute_bpb", True)
+        bpb_leaves = (
+            resolve_leaves(manager, family.get("bpb_selector", family["selector"]))
+            if compute_family_bpb
+            else []
+        )
+        all_leaves = list(dict.fromkeys([*original_leaves, *bpb_leaves]))
+        bpb_leaf_set = set(bpb_leaves)
+        for leaf in all_leaves:
             previous = task_families.setdefault(leaf, family["name"])
             if previous != family["name"]:
                 raise ValueError(
                     f"Task {leaf} belongs to both {previous} and {family['name']}"
                 )
             weighted_tasks.append(
-                (leaf_weight(family, leaf, len(leaves)), leaf, compute_bpb)
+                (
+                    leaf_weight(family, leaf, len(all_leaves)),
+                    leaf,
+                    leaf in bpb_leaf_set,
+                )
             )
     if not weighted_tasks:
         raise ValueError("Family filters selected no task leaves")
@@ -207,7 +225,7 @@ def run_shard(
     output.parent.mkdir(parents=True, exist_ok=True)
     command = [
         python_executable,
-        str(ROOT / "scripts/olmes_bpb_eval/run_eval.py"),
+        str(ROOT / "scripts/bpb_eval/run_eval.py"),
         "--model",
         model["name"],
         "--revision",

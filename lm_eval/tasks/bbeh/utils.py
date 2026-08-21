@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import TYPE_CHECKING
 
 
@@ -31,15 +32,35 @@ FINAL_ANSWER_SUFFIX = (
     '(a)".'
 )
 
+_OPTION_LINE = re.compile(r"^\(([A-Z])\)\s+(.+?)\s*$", re.MULTILINE)
+_OPTION_BLOCK_START = re.compile(r"(?:\s+Options:\s*|\n)(?=\(A\)\s+)", re.MULTILINE)
+
 
 def doc_to_text(doc: dict) -> str:
     """Append the fixed final-answer suffix used in the BBEH paper."""
     return f"{doc['input'].rstrip()}\n\n{FINAL_ANSWER_SUFFIX}"
 
 
+def bpb_text(doc: dict) -> str:
+    """Return a direct context without leaking labeled answer choices."""
+    input_text = doc["input"]
+    target = doc["target"].strip()
+    label_match = re.fullmatch(r"\(?([A-Z])\)?", target)
+    if label_match and _OPTION_LINE.search(input_text):
+        input_text = _OPTION_BLOCK_START.split(input_text, maxsplit=1)[0]
+    return f"{input_text.rstrip()}\n\nAnswer:"
+
+
 def bpb_target(doc: dict) -> str:
-    """Return the literal source target, including an empty-list answer ``[]``."""
-    return doc["target"]
+    """Return a natural answer, expanding single option labels to option text."""
+    target = doc["target"].strip()
+    label_match = re.fullmatch(r"\(?([A-Z])\)?", target)
+    if label_match and (options := dict(_OPTION_LINE.findall(doc["input"]))):
+        label = label_match.group(1)
+        if label not in options:
+            raise ValueError(f"BBEH BPB answer label {label!r} has no matching option")
+        return options[label]
+    return target
 
 
 def strip_latex(response: str) -> str:

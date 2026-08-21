@@ -287,7 +287,7 @@ class Task(abc.ABC):
         # Request construction gained runtime metadata and, in BPB mode,
         # auxiliary teacher-forced requests. Keep those schemas isolated from
         # caches written by older harness versions or the opposite BPB mode.
-        cache_key += f"-request_schema2-bpb{int(self._compute_bpb)}"
+        cache_key += f"-request_schema3-bpb{int(self._compute_bpb)}"
         cache_key += "-chat_template" if apply_chat_template else ""
         cache_key += "-fewshot_as_multiturn" if fewshot_as_multiturn else ""
         cache_key += (
@@ -1319,16 +1319,20 @@ class ConfigurableTask(Task):
 
         delimiter = self.config.bpb_target_delimiter
         if delimiter is None:
-            # OLMES prefixes gold generative continuations with one space
-            # unless the target already starts with whitespace. Code tasks
-            # that must begin immediately opt out with an explicit empty
-            # ``bpb_target_delimiter``.
+            # Prefix gold continuations with one space unless the target already
+            # starts with whitespace. Code tasks that must begin immediately opt
+            # out with an explicit empty ``bpb_target_delimiter``.
             delimiter = "" if target.startswith((" ", "\n")) else " "
         return f"{delimiter}{target}"
 
-    def doc_to_bpb_text(self, doc: Mapping, context: str) -> str:
-        """Resolve an optional OLMES-specific likelihood context."""
+    def doc_to_bpb_text(self, doc: Mapping, context: str | list[str]) -> str:
+        """Resolve an optional likelihood context for the canonical BPB target."""
         if self.config.doc_to_bpb_text is None:
+            if not isinstance(context, str):
+                raise TypeError(
+                    f"{self.task_name}: BPB requires one string context per document; "
+                    "configure doc_to_bpb_text for multiple-input tasks"
+                )
             return context
         bpb_context = self.doc_to_text(doc, self.config.doc_to_bpb_text)
         if not isinstance(bpb_context, str):
@@ -1336,7 +1340,7 @@ class ConfigurableTask(Task):
         return bpb_context
 
     def enable_bpb(self) -> None:
-        """Enable OLMES macro BPB and pooled corpus BPB for this task."""
+        """Enable mean per-example byte-normalized gold-continuation NLL."""
         if self.config.bpb_unsupported_reason:
             raise ValueError(
                 f"{self.task_name}: BPB is unavailable: "
@@ -1349,13 +1353,7 @@ class ConfigurableTask(Task):
             )
         self._compute_bpb = True
         self.config.compute_bpb = True
-        for metric_name in (
-            "bpb_macro",
-            "bits_per_byte_corr",
-            "bpb_corpus",
-            "bpb_total_loglikelihood",
-            "bpb_total_bytes",
-        ):
+        for metric_name in ("bpb",):
             self._aggregation_list[metric_name] = get_metric_aggregation(metric_name)
             self._higher_is_better[metric_name] = is_higher_better(metric_name)
 
@@ -1512,6 +1510,32 @@ class ConfigurableTask(Task):
                 )
                 for i, arg in enumerate(arguments)
             ]
+
+            if self._compute_bpb and (
+                self.config.doc_to_bpb_target is not None
+                or self.config.doc_to_bpb_text is not None
+            ):
+                bpb_arguments = (
+                    self.doc_to_bpb_text(doc, ctx),
+                    self.doc_to_bpb_target(doc),
+                )
+                if bool(multimodal_arg):
+                    bpb_arguments += (multimodal_arg,)
+
+                aux_kwargs = dict(kwargs)
+                if metadata := aux_kwargs.get("metadata"):
+                    task_name, doc_id, _ = metadata
+                    aux_kwargs["metadata"] = (task_name, doc_id, 1)
+                request_list.append(
+                    Instance(
+                        request_type="loglikelihood",
+                        doc=doc,
+                        arguments=bpb_arguments,
+                        idx=len(request_list),
+                        is_bpb_auxiliary=True,
+                        **aux_kwargs,
+                    )
+                )
 
             return request_list
 
@@ -1834,23 +1858,27 @@ class ConfigurableTask(Task):
         return resolved
 
     def _compute_conditional_bpb(self, doc, results, instances) -> dict:
-        if self.OUTPUT_TYPE == "multiple_choice":
-            choices = self.doc_to_choice(doc)
-            gold_index = self._resolve_gold_indices(doc, choices)[0]
-            result = results[gold_index]
-            instance = instances[gold_index]
-        elif self.OUTPUT_TYPE == "generate_until":
-            auxiliary = [
-                (result, instance)
-                for result, instance in zip(results, instances, strict=True)
-                if getattr(instance, "is_bpb_auxiliary", False)
-            ]
+        auxiliary = [
+            (result, instance)
+            for result, instance in zip(results, instances, strict=True)
+            if getattr(instance, "is_bpb_auxiliary", False)
+        ]
+        if auxiliary:
             if len(auxiliary) != 1:
                 raise ValueError(
                     f"{self.task_name}: expected one BPB likelihood request, "
                     f"received {len(auxiliary)}"
                 )
             result, instance = auxiliary[0]
+        elif self.OUTPUT_TYPE == "multiple_choice":
+            choices = self.doc_to_choice(doc)
+            gold_index = self._resolve_gold_indices(doc, choices)[0]
+            result = results[gold_index]
+            instance = instances[gold_index]
+        elif self.OUTPUT_TYPE == "generate_until":
+            raise ValueError(
+                f"{self.task_name}: expected one BPB likelihood request, received 0"
+            )
         elif self.OUTPUT_TYPE == "loglikelihood":
             if len(results) != 1:
                 raise ValueError(
@@ -1868,13 +1896,7 @@ class ConfigurableTask(Task):
         if byte_count <= 0:
             raise ValueError(f"{self.task_name}: BPB target must not be empty")
         per_example_bpb = -loglikelihood / (byte_count * np.log(2))
-        return {
-            "bpb_macro": per_example_bpb,
-            "bits_per_byte_corr": per_example_bpb,
-            "bpb_corpus": (loglikelihood, byte_count),
-            "bpb_total_loglikelihood": loglikelihood,
-            "bpb_total_bytes": byte_count,
-        }
+        return {"bpb": per_example_bpb}
 
     def aggregation(self) -> dict:
         return self._aggregation_list

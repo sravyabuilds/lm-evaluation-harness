@@ -1,4 +1,4 @@
-"""OLMES-compatible gold continuation helpers for GSM8K."""
+"""Canonical gold-continuation helpers migrated from the pinned OLMES source."""
 
 import re
 
@@ -17,7 +17,7 @@ def _space_operators(value: str) -> str:
 
 
 def bpb_target(doc: dict) -> str:
-    """Match OLMES's naturalized GSM8K gold chain-of-thought."""
+    """Naturalize the source GSM8K gold chain-of-thought deterministically."""
     short_answer = doc["answer"].split("####")[-1].strip()
     answer = re.sub(r"<<.*?>>", "", doc["answer"])
     answer = re.sub(r"\s+", " ", answer).strip()

@@ -4,7 +4,7 @@ import pytest
 
 import lm_eval.api.task as task_module
 from lm_eval.api.instance import Instance
-from lm_eval.api.metrics import bpb_corpus, bpb_macro
+from lm_eval.api.metrics import bpb
 from lm_eval.api.model import TemplateLM
 from lm_eval.api.task import ConfigurableTask, MultipleChoiceTask
 from lm_eval.config.task import TaskConfig
@@ -89,14 +89,11 @@ def make_task(**config_overrides):
     return task
 
 
-def test_bpb_aggregations_distinguish_macro_and_corpus_weighting():
-    # One short, easy sample and one long, hard sample. Macro gives the two
-    # examples equal weight; corpus BPB pools their likelihood and byte counts.
-    samples = [(-math.log(2), 1), (-12 * math.log(2), 4)]
-    per_example = [-ll / (num_bytes * math.log(2)) for ll, num_bytes in samples]
+def test_bpb_averages_per_example_byte_normalized_nll_equally():
+    # Each example contributes one BPB value regardless of target byte length.
+    per_example = [1.0, 3.0]
 
-    assert bpb_macro(per_example) == pytest.approx(2.0)
-    assert bpb_corpus(samples) == pytest.approx(13 / 5)
+    assert bpb(per_example) == pytest.approx(2.0)
 
 
 def test_template_backend_records_exact_scored_continuation_tokens():
@@ -130,11 +127,51 @@ def test_multiple_choice_bpb_scores_gold_continuation_in_utf8_bytes():
     metrics = task._compute_conditional_bpb({}, results, instances)
 
     # The scored continuation is one ASCII space plus a two-byte UTF-8 letter.
-    assert metrics["bpb_macro"] == pytest.approx(1.0)
-    assert metrics["bits_per_byte_corr"] == metrics["bpb_macro"]
-    assert metrics["bpb_corpus"] == pytest.approx((-3 * math.log(2), 3))
-    assert metrics["bpb_total_loglikelihood"] == pytest.approx(-3 * math.log(2))
-    assert metrics["bpb_total_bytes"] == 3
+    assert metrics == {"bpb": pytest.approx(1.0)}
+
+
+def test_multiple_choice_can_override_bpb_context_and_natural_target():
+    task = make_task(
+        doc_to_text="prompt",
+        doc_to_choice="choices",
+        doc_to_target="answer",
+        doc_to_bpb_text="bpb_prompt",
+        doc_to_bpb_target="bpb_answer",
+    )
+    task.features = {
+        "prompt": object(),
+        "choices": object(),
+        "answer": object(),
+        "bpb_prompt": object(),
+        "bpb_answer": object(),
+    }
+    requests = task.construct_requests(
+        {
+            "prompt": "question plus choices",
+            "choices": ["wrong", "right"],
+            "answer": 1,
+            "bpb_prompt": "question only\nAnswer:",
+            "bpb_answer": "right",
+        },
+        "original prompt",
+        metadata=("test_bpb", 0, 2),
+    )
+
+    assert len(requests) == 3
+    assert [request.args for request in requests[:2]] == [
+        ("original prompt", " wrong"),
+        ("original prompt", " right"),
+    ]
+    assert requests[2].args == ("question only\nAnswer:", " right")
+    assert requests[2].is_bpb_auxiliary is True
+    assert requests[2].repeats == 1
+
+    metrics = task._compute_conditional_bpb(
+        {},
+        [(-1.0, False), (-2.0, False), (-6 * math.log(2), False)],
+        requests,
+    )
+    assert metrics == {"bpb": pytest.approx(1.0)}
 
 
 def test_acc_per_token_uses_model_token_counts_not_character_lengths():
@@ -184,7 +221,7 @@ def test_generate_until_adds_one_teacher_forced_gold_request():
     assert auxiliary.is_bpb_auxiliary is True
 
 
-def test_generate_until_defaults_to_olmes_leading_space():
+def test_generate_until_defaults_to_a_leading_space():
     task = make_task(
         output_type="generate_until",
         doc_to_choice=None,
@@ -216,7 +253,7 @@ def test_request_cache_key_isolated_by_bpb_schema(monkeypatch):
     monkeypatch.setattr(task_module, "load_from_cache", fake_load)
     task.build_all_requests(cache_requests=True, tokenizer_name="tokenizer")
 
-    assert "request_schema2-bpb1" in captured[0]
+    assert "request_schema3-bpb1" in captured[0]
 
 
 def test_direct_task_subclasses_default_to_bpb_disabled(monkeypatch):
@@ -315,7 +352,7 @@ def test_enable_bpb_rejects_tasks_without_a_gold_continuation():
         task.enable_bpb()
 
 
-def test_gsm8k_bpb_target_matches_olmes_naturalization():
+def test_gsm8k_bpb_target_matches_pinned_source_naturalization():
     target = gsm8k_utils.bpb_target(
         {"answer": ("She has 3+4 = <<3+4=7>>7 apples. #### 7")}
     )
@@ -331,6 +368,29 @@ def test_bbh_bpb_uses_the_short_non_cot_query_and_answer():
 
     assert bbh_utils.bpb_text(doc) == "Q: True and not False is\nA:"
     assert bbh_utils.bpb_target(doc) == "True"
+
+
+def test_bbh_bpb_removes_choices_and_expands_answer_label():
+    doc = {
+        "input": (
+            "Who arrived first?\nOptions:\n"
+            "(A) The visitor\n(B) The teacher\n(C) The chef"
+        ),
+        "target": "Reasoning here. So the answer is (B).",
+    }
+
+    assert bbh_utils.bpb_text(doc) == "Q: Who arrived first?\nA:"
+    assert bbh_utils.bpb_target(doc) == "The teacher"
+
+
+def test_bbh_bpb_handles_inline_option_block():
+    doc = {
+        "input": "Pick one. Options: (A) First answer (B) Second answer",
+        "target": "So the answer is (B).",
+    }
+
+    assert bbh_utils.bpb_text(doc) == "Q: Pick one.\nA:"
+    assert bbh_utils.bpb_target(doc) == "Second answer"
 
 
 def test_acc_per_token_requires_runtime_token_counts():

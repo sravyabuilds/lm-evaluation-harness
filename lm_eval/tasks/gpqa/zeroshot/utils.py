@@ -40,3 +40,15 @@ def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:
         return out_doc
 
     return dataset.map(_process_doc)
+
+
+def bpb_text(doc: dict) -> str:
+    """Return the question-only context used for natural-continuation BPB."""
+    return f"Question: {preprocess(doc['Question'])}\nAnswer:"
+
+
+def bpb_target(doc: dict) -> str:
+    """Resolve the shuffled correct answer label to its full answer content."""
+    answer_label = doc["answer"].strip("()")
+    answer_index = ord(answer_label) - ord("A")
+    return doc[f"choice{answer_index + 1}"]
