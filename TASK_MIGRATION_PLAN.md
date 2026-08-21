@@ -18,7 +18,7 @@ Evaluate these 22 requested families plus OLMES Basic Skills on the pinned
 
 | Requested family | lm-eval selector |
 |---|---|
-| Basic Skills | `basic_skills` |
+| Basic Skills | `basic_skills_mc` (original metric); `basic_skills_rc` (BPB) |
 | ARC Challenge | `arc_challenge` |
 | ARC Easy | `arc_easy` |
 | BoolQ | `boolq` |
@@ -56,7 +56,9 @@ MRCR and RULER are explicitly excluded. Completion requires:
 - Basic Skills: 12 tasks (six RC and six MC) from
   `allenai/basic-skills@faf63e9719e124d7741519a024719c8992622630`,
   including exact deterministic OLMES shuffling, stateless five-shot sampling,
-  and true continuation-token `acc_per_token`.
+  and true continuation-token `acc_per_token`. The campaign reports MC-only
+  `acc_per_token` as the original task metric and uses RC natural-answer
+  continuations for BPB.
 - BBEH: 23 full tasks plus the official 460-example mini file from
   `google-deepmind/bbeh@80d12ca916b7158f22293fcf3144f4d3d854d4be`.
   Report leaf accuracy, micro accuracy, and the paper's adjusted harmonic mean.

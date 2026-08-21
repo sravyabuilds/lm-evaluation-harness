@@ -33,10 +33,11 @@ MultiPL-E is the principled exception. Its official release has prompts and
 tests but no canonical translated reference completions, so BPB is undefined
 and reported as N/A. Its tests are never substituted as a fake BPB target.
 
-For both Basic Skills prompt forms (RC and MC), the migrated task registration
-uses `acc_per_token` as the original headline metric. Raw `acc` remains
-available as a diagnostic metric. BPB uses only the RC forms, whose targets are
-natural answer continuations rather than answer labels.
+Both migrated Basic Skills prompt forms (RC and MC) expose `acc_per_token`, and
+raw `acc` remains available as a diagnostic metric. The campaign's original
+task-metric summary uses only the MC forms, which show the answer choices and
+score their letter labels. BPB uses only the RC forms, whose targets are natural
+answer continuations rather than answer labels.
 
 ## Ray launch
 

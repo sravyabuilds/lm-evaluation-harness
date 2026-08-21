@@ -44,6 +44,7 @@ def test_suite_has_requested_22_families_plus_basic_skills():
     suite = load_suite()
     family_names = {family["name"] for family in suite["families"]}
 
+    assert suite["suite_id"] == "lm-eval-bpb-22-plus-basic-skills-v3"
     assert len(family_names) == 23
     assert "basic_skills" in family_names
     assert suite["excluded"] == ["mrcr", "ruler"]
@@ -97,7 +98,7 @@ def test_all_phase_never_allocates_more_than_requested_workers():
     assert {shard["compute_bpb"] for shard in shards} == {True, False}
 
 
-def test_basic_skills_summary_uses_rc_and_mc_source_headlines():
+def test_basic_skills_summary_uses_mc_original_and_rc_bpb():
     family = next(
         family
         for family in load_suite()["families"]
@@ -126,8 +127,8 @@ def test_basic_skills_summary_uses_rc_and_mc_source_headlines():
 
     summary = build_summary(rows, suite)[0]
 
-    assert summary["Original Metric"] == ("acc_per_token (_rc); acc_per_token (_mc)")
-    assert summary["Original Value"] == pytest.approx(0.525)
+    assert summary["Original Metric"] == "acc_per_token"
+    assert summary["Original Value"] == pytest.approx(0.8)
     assert summary["BPB"] == pytest.approx(1.5)
 
 

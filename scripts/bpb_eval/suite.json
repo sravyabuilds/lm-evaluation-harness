@@ -1,5 +1,5 @@
 {
-  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v2",
+  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v3",
   "description": "The requested 22 benchmark families plus OLMES Basic Skills; MRCR and RULER are intentionally excluded.",
   "excluded": ["mrcr", "ruler"],
   "models": [
@@ -15,11 +15,10 @@
   "families": [
     {
       "name": "basic_skills",
-      "selector": "basic_skills",
+      "selector": "basic_skills_mc",
       "bpb_selector": "basic_skills_rc",
       "phase": "non_code",
       "primary_metrics": ["acc_per_token"],
-      "primary_metric_by_task_suffix": {"_rc": "acc_per_token", "_mc": "acc_per_token"},
       "aggregation": "macro_task",
       "weight": 12
     },
