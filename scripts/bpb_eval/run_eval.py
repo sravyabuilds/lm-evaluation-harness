@@ -13,8 +13,10 @@ import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 from lm_eval import simple_evaluate
+from lm_eval.tasks import TaskManager
 from lm_eval.utils import handle_non_serializable
 
 
@@ -35,6 +37,23 @@ PINNED_PACKAGES = (
     "setuptools",
 )
 GIT = shutil.which("git")
+
+
+def load_task_objects(
+    task_names: list[str],
+    num_fewshot_by_task: dict[str, int],
+    model_metadata: dict[str, Any],
+) -> tuple[TaskManager, list[Any]]:
+    """Load registered task configs before applying per-leaf shot overrides."""
+    task_manager = TaskManager(metadata=model_metadata)
+    loaded = task_manager.load(task_names)
+    task_objects = []
+    for task_name in task_names:
+        task = loaded["tasks"][task_name]
+        if task_name in num_fewshot_by_task:
+            task.set_config("num_fewshot", num_fewshot_by_task[task_name])
+        task_objects.append(task)
+    return task_manager, task_objects
 
 
 def _load_hf_token() -> None:
@@ -175,15 +194,16 @@ def main() -> None:
         "seed": args.model_seed,
         "data_parallel_size": args.data_parallel_size,
     }
+    task_manager, task_objects = load_task_objects(
+        task_names,
+        num_fewshot_by_task,
+        model_args,
+    )
     results = simple_evaluate(
         model="vllm",
         model_args=model_args,
-        tasks=[
-            {"task": task, "num_fewshot": num_fewshot_by_task[task]}
-            if task in num_fewshot_by_task
-            else task
-            for task in task_names
-        ],
+        tasks=task_objects,
+        task_manager=task_manager,
         batch_size=args.batch_size,
         limit=args.limit,
         bootstrap_iters=args.bootstrap_iters,

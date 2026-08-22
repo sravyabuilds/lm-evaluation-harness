@@ -57,6 +57,14 @@ def test_runner_forwards_seed_overrides_without_eval_caches(tmp_path, monkeypatc
 
     output = tmp_path / "result.json"
     monkeypatch.setattr(run_eval, "simple_evaluate", fake_simple_evaluate)
+    monkeypatch.setattr(
+        run_eval,
+        "load_task_objects",
+        lambda task_names, num_fewshot_by_task, model_metadata: (
+            "task-manager",
+            ["configured-arc-easy"],
+        ),
+    )
     monkeypatch.setattr(run_eval, "runtime_manifest", dict)
     monkeypatch.setattr(
         sys,
@@ -93,7 +101,8 @@ def test_runner_forwards_seed_overrides_without_eval_caches(tmp_path, monkeypatc
     assert captured["numpy_random_seed"] == 5678
     assert captured["torch_random_seed"] == 5678
     assert captured["fewshot_random_seed"] == 5678
-    assert captured["tasks"] == [{"task": "arc_easy", "num_fewshot": 4}]
+    assert captured["tasks"] == ["configured-arc-easy"]
+    assert captured["task_manager"] == "task-manager"
     assert captured["use_cache"] is None
     assert captured["cache_requests"] is False
     assert captured["rewrite_requests_cache"] is False
