@@ -174,6 +174,41 @@ def test_multiple_choice_can_override_bpb_context_and_natural_target():
     assert metrics == {"bpb": pytest.approx(1.0)}
 
 
+def test_custom_bpb_context_preserves_fewshot_prefix():
+    task = make_task(
+        doc_to_text="prompt",
+        doc_to_choice="choices",
+        doc_to_target="answer",
+        doc_to_bpb_text="bpb_prompt",
+        doc_to_bpb_target="bpb_answer",
+    )
+    task.features = {
+        "prompt": object(),
+        "choices": object(),
+        "answer": object(),
+        "bpb_prompt": object(),
+        "bpb_answer": object(),
+    }
+    doc = {
+        "prompt": "question plus choices",
+        "choices": ["wrong", "right"],
+        "answer": 1,
+        "bpb_prompt": "question only\nAnswer:",
+        "bpb_answer": "right",
+    }
+
+    requests = task.construct_requests(
+        doc,
+        "demo question\ndemo answer\nquestion plus choices",
+        metadata=("test_bpb", 0, 1),
+    )
+
+    assert requests[2].args == (
+        "demo question\ndemo answer\nquestion only\nAnswer:",
+        " right",
+    )
+
+
 def test_acc_per_token_uses_model_token_counts_not_character_lengths():
     task = make_task(
         doc_to_choice=["long", "x"],

@@ -17,6 +17,8 @@ from lm_eval.tasks._index import Kind
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SUITE = Path(__file__).with_name("suite.json")
+VLLM_PORT_BASE = 20000
+VLLM_PORT_STRIDE = 100
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,12 +44,32 @@ def parse_args() -> argparse.Namespace:
         help="Skip this suite family; repeat to exclude more than one.",
     )
     parser.add_argument(
+        "--include-model",
+        action="append",
+        default=[],
+        help="Run only this exact suite model name; repeat to select more than one.",
+    )
+    parser.add_argument(
+        "--model-spec",
+        action="append",
+        default=[],
+        help=(
+            "Replace suite models with this JSON object containing name and revision; "
+            "repeat to evaluate multiple external checkpoints."
+        ),
+    )
+    parser.add_argument(
         "--shard-prefix",
         help="Unique output/manifest prefix for a split phase run.",
     )
     parser.add_argument("--worker-python", default=sys.executable)
     parser.add_argument("--limit", type=float)
     parser.add_argument("--allow-unsafe", action="store_true")
+    parser.add_argument("--model-seed", type=int, default=0)
+    parser.add_argument("--random-seed", type=int, default=0)
+    parser.add_argument("--numpy-random-seed", type=int, default=1234)
+    parser.add_argument("--torch-random-seed", type=int, default=1234)
+    parser.add_argument("--fewshot-random-seed", type=int, default=1234)
     return parser.parse_args()
 
 
@@ -80,6 +102,53 @@ def resolve_leaves(manager: TaskManager, selector: str) -> list[str]:
 
     visit(selector)
     return leaves
+
+
+def select_models(
+    suite: dict[str, Any],
+    include_models: list[str],
+    model_specs: list[str] | None = None,
+) -> list[dict[str, str]]:
+    if model_specs:
+        if include_models:
+            raise ValueError("--include-model cannot be combined with --model-spec")
+        selected_models = [json.loads(spec) for spec in model_specs]
+        if any(
+            not isinstance(model, dict)
+            or set(model) != {"name", "revision"}
+            or not all(isinstance(model[key], str) and model[key] for key in model)
+            for model in selected_models
+        ):
+            raise ValueError(
+                "Each --model-spec must be a JSON object with non-empty name and "
+                "revision strings"
+            )
+        model_names = [model["name"] for model in selected_models]
+        if len(model_names) != len(set(model_names)):
+            raise ValueError("--model-spec model names must be unique")
+        return selected_models
+    selected_models = suite["models"]
+    if not include_models:
+        return selected_models
+    available_models = {model["name"] for model in selected_models}
+    unknown_models = set(include_models) - available_models
+    if unknown_models:
+        raise ValueError(f"Model filter is not in the suite: {sorted(unknown_models)}")
+    return [model for model in selected_models if model["name"] in include_models]
+
+
+def worker_subprocess_env() -> dict[str, str]:
+    """Give each Ray GPU slot a disjoint vLLM port range on its host."""
+    env = dict(os.environ)
+    visible_devices = env.get("CUDA_VISIBLE_DEVICES", "").split(",", 1)[0]
+    try:
+        gpu_index = int(visible_devices)
+    except ValueError as error:
+        raise RuntimeError(
+            "Ray evaluation workers require a numeric CUDA_VISIBLE_DEVICES slot"
+        ) from error
+    env["VLLM_PORT"] = str(VLLM_PORT_BASE + gpu_index * VLLM_PORT_STRIDE)
+    return env
 
 
 def leaf_weight(family: dict[str, Any], task: str, leaf_count: int) -> float:
@@ -137,9 +206,16 @@ def build_shards(
             family for family in families if family["name"] not in exclude_families
         ]
 
-    weighted_tasks: list[tuple[float, str, bool]] = []
+    weighted_tasks: list[tuple[float, str, bool, int | None]] = []
     task_families: dict[str, str] = {}
     for family in families:
+        num_fewshot = family.get("num_fewshot")
+        if num_fewshot is not None and (
+            not isinstance(num_fewshot, int) or num_fewshot < 0
+        ):
+            raise ValueError(
+                f"Family {family['name']!r} num_fewshot must be a non-negative integer"
+            )
         original_leaves = resolve_leaves(manager, family["selector"])
         compute_family_bpb = family.get("compute_bpb", True)
         bpb_leaves = (
@@ -160,6 +236,7 @@ def build_shards(
                     leaf_weight(family, leaf, len(all_leaves)),
                     leaf,
                     leaf in bpb_leaf_set,
+                    num_fewshot,
                 )
             )
     if not weighted_tasks:
@@ -198,13 +275,20 @@ def build_shards(
     for compute_bpb in active_modes:
         tasks = tasks_by_mode[compute_bpb]
         bins = [
-            {"weight": 0.0, "tasks": [], "compute_bpb": compute_bpb}
+            {
+                "weight": 0.0,
+                "tasks": [],
+                "compute_bpb": compute_bpb,
+                "num_fewshot_by_task": {},
+            }
             for _ in range(allocations[compute_bpb])
         ]
-        for weight, task, _ in tasks:
+        for weight, task, _, num_fewshot in tasks:
             target = min(bins, key=lambda item: item["weight"])
             target["tasks"].append(task)
             target["weight"] += weight
+            if num_fewshot is not None:
+                target["num_fewshot_by_task"][task] = num_fewshot
         shards.extend(bins)
     return shards, task_families
 
@@ -214,11 +298,17 @@ def run_shard(
     model: dict[str, str],
     shard_id: str,
     tasks: list[str],
+    num_fewshot_by_task: dict[str, int],
     compute_bpb: bool,
     results_dir: str,
     limit: float | None,
     allow_unsafe: bool,
     python_executable: str,
+    model_seed: int,
+    random_seed: int,
+    numpy_random_seed: int,
+    torch_random_seed: int,
+    fewshot_random_seed: int,
     data_parallel_size: int = 1,
 ) -> dict[str, Any]:
     output = Path(results_dir) / model["name"].replace("/", "__") / f"{shard_id}.json"
@@ -232,8 +322,20 @@ def run_shard(
         model["revision"],
         "--tasks",
         ",".join(tasks),
+        "--num-fewshot-by-task",
+        json.dumps(num_fewshot_by_task, sort_keys=True),
         "--output",
         str(output),
+        "--model-seed",
+        str(model_seed),
+        "--random-seed",
+        str(random_seed),
+        "--numpy-random-seed",
+        str(numpy_random_seed),
+        "--torch-random-seed",
+        str(torch_random_seed),
+        "--fewshot-random-seed",
+        str(fewshot_random_seed),
     ]
     if compute_bpb:
         command.append("--compute-bpb")
@@ -253,17 +355,26 @@ def run_shard(
             stdout=log,
             stderr=subprocess.STDOUT,
             check=False,
+            env=worker_subprocess_env(),
         )
     status = {
         "model": model["name"],
         "shard_id": shard_id,
         "tasks": tasks,
+        "num_fewshot_by_task": num_fewshot_by_task,
         "compute_bpb": compute_bpb,
         "data_parallel_size": data_parallel_size,
         "returncode": completed.returncode,
         "elapsed_seconds": time.time() - started,
         "output": str(output),
         "log": str(log_path),
+        "seeds": {
+            "model": model_seed,
+            "python": random_seed,
+            "numpy": numpy_random_seed,
+            "torch": torch_random_seed,
+            "fewshot": fewshot_random_seed,
+        },
     }
     if completed.returncode:
         raise RuntimeError(json.dumps(status))
@@ -280,6 +391,7 @@ def main() -> None:
             "--allow-unsafe only inside the documented external sandbox setup"
         )
     suite = json.loads(args.suite.read_text(encoding="utf-8"))
+    selected_models = select_models(suite, args.include_model, args.model_spec)
     shards, task_families = build_shards(
         suite,
         args.phase,
@@ -296,9 +408,21 @@ def main() -> None:
         "workers_per_model": args.workers_per_model,
         "include_families": args.include_family,
         "exclude_families": args.exclude_family,
+        "selected_models": selected_models,
         "shard_prefix": shard_prefix,
         "task_families": task_families,
         "shards": shards,
+        "cache": {
+            "model_responses": False,
+            "requests": False,
+        },
+        "seeds": {
+            "model": args.model_seed,
+            "python": args.random_seed,
+            "numpy": args.numpy_random_seed,
+            "torch": args.torch_random_seed,
+            "fewshot": args.fewshot_random_seed,
+        },
     }
     (args.results_dir / f"launch-{shard_prefix}.json").write_text(
         json.dumps(launch_manifest, indent=2) + "\n", encoding="utf-8"
@@ -322,18 +446,24 @@ def main() -> None:
     )
     remote_run_shard = ray.remote(num_gpus=1, num_cpus=8, max_calls=1)(run_shard)
     refs = []
-    for model in suite["models"]:
+    for model in selected_models:
         for index, shard in enumerate(shards):
             refs.append(
                 remote_run_shard.remote(
                     model=model,
                     shard_id=f"{shard_prefix}-{index:02d}",
                     tasks=shard["tasks"],
+                    num_fewshot_by_task=shard["num_fewshot_by_task"],
                     compute_bpb=shard["compute_bpb"],
                     results_dir=str(args.results_dir),
                     limit=args.limit,
                     allow_unsafe=args.allow_unsafe,
                     python_executable=args.worker_python,
+                    model_seed=args.model_seed,
+                    random_seed=args.random_seed,
+                    numpy_random_seed=args.numpy_random_seed,
+                    torch_random_seed=args.torch_random_seed,
+                    fewshot_random_seed=args.fewshot_random_seed,
                 )
             )
 

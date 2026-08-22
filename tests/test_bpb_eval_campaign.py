@@ -1,10 +1,18 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
+from scripts.bpb_eval import run_eval
 from scripts.bpb_eval.merge_results import build_summary
-from scripts.bpb_eval.ray_driver import build_shards
+from scripts.bpb_eval.ray_driver import (
+    VLLM_PORT_BASE,
+    VLLM_PORT_STRIDE,
+    build_shards,
+    select_models,
+    worker_subprocess_env,
+)
 from scripts.bpb_eval.run_eval import ROOT, _git, _source_snapshot_sha256
 
 
@@ -40,11 +48,73 @@ def test_runtime_provenance_is_independent_of_worker_cwd(tmp_path, monkeypatch):
     assert len(_source_snapshot_sha256()) == 64
 
 
+def test_runner_forwards_seed_overrides_without_eval_caches(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_simple_evaluate(**kwargs):
+        captured.update(kwargs)
+        return {"config": {}, "configs": {"arc_easy": {"num_fewshot": 4}}}
+
+    output = tmp_path / "result.json"
+    monkeypatch.setattr(run_eval, "simple_evaluate", fake_simple_evaluate)
+    monkeypatch.setattr(run_eval, "runtime_manifest", dict)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_eval.py",
+            "--model",
+            "model",
+            "--revision",
+            "revision",
+            "--tasks",
+            "arc_easy",
+            "--num-fewshot-by-task",
+            '{"arc_easy": 4}',
+            "--output",
+            str(output),
+            "--model-seed",
+            "1",
+            "--random-seed",
+            "1",
+            "--numpy-random-seed",
+            "5678",
+            "--torch-random-seed",
+            "5678",
+            "--fewshot-random-seed",
+            "5678",
+        ],
+    )
+
+    run_eval.main()
+
+    assert captured["model_args"]["seed"] == 1
+    assert captured["random_seed"] == 1
+    assert captured["numpy_random_seed"] == 5678
+    assert captured["torch_random_seed"] == 5678
+    assert captured["fewshot_random_seed"] == 5678
+    assert captured["tasks"] == [{"task": "arc_easy", "num_fewshot": 4}]
+    assert captured["use_cache"] is None
+    assert captured["cache_requests"] is False
+    assert captured["rewrite_requests_cache"] is False
+    assert captured["delete_requests_cache"] is False
+    shard = json.loads(output.read_text(encoding="utf-8"))["bpb_eval_shard"]
+    assert shard["cache"] == {"model_responses": False, "requests": False}
+    assert shard["num_fewshot_by_task"] == {"arc_easy": 4}
+    assert shard["seeds"] == {
+        "model": 1,
+        "python": 1,
+        "numpy": 5678,
+        "torch": 5678,
+        "fewshot": 5678,
+    }
+
+
 def test_suite_has_requested_22_families_plus_basic_skills():
     suite = load_suite()
     family_names = {family["name"] for family in suite["families"]}
 
-    assert suite["suite_id"] == "lm-eval-bpb-22-plus-basic-skills-v3"
+    assert suite["suite_id"] == "lm-eval-bpb-22-plus-basic-skills-v4"
     assert len(family_names) == 23
     assert "basic_skills" in family_names
     assert suite["excluded"] == ["mrcr", "ruler"]
@@ -53,6 +123,27 @@ def test_suite_has_requested_22_families_plus_basic_skills():
         "Qwen/Qwen3.5-0.8B-Base",
         "Qwen/Qwen3.5-2B-Base",
     }
+
+
+def test_suite_has_requested_fewshot_policy_and_source_selectors():
+    families = {family["name"]: family for family in load_suite()["families"]}
+
+    assert {
+        name: families[name]["num_fewshot"]
+        for name in ("mmlu", "mmlu_pro", "bbh", "bbeh", "gpqa", "gsm8k", "math")
+    } == {
+        "mmlu": 5,
+        "mmlu_pro": 5,
+        "bbh": 3,
+        "bbeh": 0,
+        "gpqa": 5,
+        "gsm8k": 4,
+        "math": 4,
+    }
+    assert families["gpqa"]["selector"] == "gpqa_main_n_shot"
+    assert families["supergpqa"]["selector"] == "supergpqa_five_shot"
+    assert families["supergpqa"]["fixed_num_fewshot"] == 5
+    assert "num_fewshot" not in families["supergpqa"]
 
 
 def test_non_code_shards_resolve_to_unique_leaf_tasks():
@@ -69,6 +160,16 @@ def test_non_code_shards_resolve_to_unique_leaf_tasks():
     assert bpb_mode["basic_skills_arithmetic_mc"] is False
     assert bpb_mode["mmlu_abstract_algebra"] is False
     assert bpb_mode["mmlu_abstract_algebra_continuation"] is True
+    num_fewshot = {
+        task: count
+        for shard in shards
+        for task, count in shard["num_fewshot_by_task"].items()
+    }
+    assert num_fewshot["mmlu_abstract_algebra"] == 5
+    assert num_fewshot["mmlu_abstract_algebra_continuation"] == 5
+    assert num_fewshot["gsm8k"] == 4
+    assert num_fewshot["gpqa_main_n_shot"] == 5
+    assert "supergpqa_five_shot" not in num_fewshot
     assert not any("ruler" in task or "mrcr" in task for task in tasks)
 
 
@@ -89,6 +190,39 @@ def test_phase_can_split_gated_family_without_changing_the_suite():
 def test_family_filter_rejects_names_outside_the_phase():
     with pytest.raises(ValueError, match="does not belong to phase"):
         build_shards(load_suite(), "non_code", 8, include_families={"humaneval"})
+
+
+def test_model_filter_selects_exact_suite_model_and_rejects_unknown():
+    suite = load_suite()
+    model_name = suite["models"][1]["name"]
+
+    assert select_models(suite, [model_name]) == [suite["models"][1]]
+    with pytest.raises(ValueError, match="Model filter is not in the suite"):
+        select_models(suite, ["not-a-suite-model"])
+
+
+def test_external_model_specs_replace_suite_models():
+    suite = load_suite()
+    specs = [
+        json.dumps({"name": "/models/one", "revision": "step_100"}),
+        json.dumps({"name": "/models/two", "revision": "step_100"}),
+    ]
+
+    assert select_models(suite, [], specs) == [
+        {"name": "/models/one", "revision": "step_100"},
+        {"name": "/models/two", "revision": "step_100"},
+    ]
+    with pytest.raises(ValueError, match="cannot be combined"):
+        select_models(suite, [suite["models"][0]["name"]], specs)
+
+
+def test_worker_subprocess_env_assigns_disjoint_vllm_port_range(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    monkeypatch.setenv("VLLM_PORT", "9999")
+
+    env = worker_subprocess_env()
+
+    assert env["VLLM_PORT"] == str(VLLM_PORT_BASE + 7 * VLLM_PORT_STRIDE)
 
 
 def test_all_phase_never_allocates_more_than_requested_workers():

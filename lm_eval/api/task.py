@@ -1326,7 +1326,12 @@ class ConfigurableTask(Task):
         return f"{delimiter}{target}"
 
     def doc_to_bpb_text(self, doc: Mapping, context: str | list[str]) -> str:
-        """Resolve an optional likelihood context for the canonical BPB target."""
+        """Resolve an optional likelihood context for the canonical BPB target.
+
+        A custom BPB prompt changes only the final evaluation turn.  Preserve any
+        task description and sampled few-shot examples that precede the normal
+        evaluation prompt so BPB uses the same shot policy as the task metric.
+        """
         if self.config.doc_to_bpb_text is None:
             if not isinstance(context, str):
                 raise TypeError(
@@ -1337,6 +1342,14 @@ class ConfigurableTask(Task):
         bpb_context = self.doc_to_text(doc, self.config.doc_to_bpb_text)
         if not isinstance(bpb_context, str):
             raise TypeError(f"{self.task_name}: BPB context must be a string")
+        if isinstance(context, str):
+            original_context = self.doc_to_text(doc)
+            if (
+                isinstance(original_context, str)
+                and original_context
+                and context.endswith(original_context)
+            ):
+                return f"{context[: -len(original_context)]}{bpb_context}"
         return bpb_context
 
     def enable_bpb(self) -> None:

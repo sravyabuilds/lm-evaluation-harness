@@ -84,13 +84,30 @@ def test_supergpqa_bpb_excludes_options_and_scores_full_correct_choice():
     assert "A) Alpha" in supergpqa_utils.doc_to_text(doc)
 
 
+def test_supergpqa_five_shot_bpb_keeps_fixed_demos_and_natural_final_query():
+    doc = {
+        "question": "Which option is correct?",
+        "options": ["Alpha", "Beta", "Gamma"],
+        "answer_letter": "B",
+    }
+
+    context = supergpqa_utils.bpb_text_five_shot(doc)
+
+    assert context.count("Question:") == 6
+    assert "A refracting telescope" in context
+    assert context.endswith("Question: Which option is correct?\nAnswer:")
+    assert "A) Alpha" not in context
+
+
 def test_bpb_overrides_are_wired_without_replacing_original_prompts():
     configs = (
         TASKS_DIR / "commonsense_qa" / "default.yaml",
         TASKS_DIR / "winogrande" / "default.yaml",
         TASKS_DIR / "mmlu_pro" / "mmlu_pro_biology.yaml",
         TASKS_DIR / "gpqa" / "zeroshot" / "gpqa_main_zeroshot.yaml",
+        TASKS_DIR / "gpqa" / "n_shot" / "gpqa_main_n_shot.yaml",
         TASKS_DIR / "supergpqa" / "supergpqa.yaml",
+        TASKS_DIR / "supergpqa" / "supergpqa_five_shot.yaml",
     )
 
     for path in configs:

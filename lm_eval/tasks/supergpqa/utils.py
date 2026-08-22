@@ -140,6 +140,12 @@ def bpb_text(doc: dict[str, Any]) -> str:
     return f"Question: {doc['question']}\nAnswer:"
 
 
+def bpb_text_five_shot(doc: dict[str, Any]) -> str:
+    """Keep the official five demonstrations before the natural BPB query."""
+    demonstrations = FIVE_SHOT_TEMPLATE.rsplit("Question:", maxsplit=1)[0]
+    return f"{demonstrations}Question: {doc['question']}\nAnswer:"
+
+
 def bpb_target(doc: dict[str, Any]) -> str:
     """Return the full text of the correct answer choice."""
     answer_index = LETTERS.index(doc["answer_letter"])

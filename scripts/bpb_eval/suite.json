@@ -1,6 +1,6 @@
 {
-  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v3",
-  "description": "The requested 22 benchmark families plus OLMES Basic Skills; MRCR and RULER are intentionally excluded.",
+  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v4",
+  "description": "The requested 22 benchmark families plus OLMES Basic Skills, with the requested few-shot policy; MRCR and RULER are intentionally excluded.",
   "excluded": ["mrcr", "ruler"],
   "models": [
     {
@@ -30,16 +30,16 @@
     {"name": "piqa", "selector": "piqa", "phase": "non_code", "primary_metrics": ["acc_norm", "acc"], "aggregation": "single", "weight": 1},
     {"name": "socialiqa", "selector": "social_iqa", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 1},
     {"name": "winogrande", "selector": "winogrande", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 2},
-    {"name": "mmlu", "selector": "mmlu", "bpb_selector": "mmlu_continuation", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
-    {"name": "mmlu_pro", "selector": "mmlu_pro", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 70},
-    {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "primary_metrics": ["exact_match"], "primary_filter": "strict-match", "aggregation": "single", "weight": 8},
-    {"name": "math", "selector": "minerva_math", "phase": "non_code", "primary_metrics": ["math_verify", "exact_match"], "aggregation": "micro", "weight": 35},
+    {"name": "mmlu", "selector": "mmlu", "bpb_selector": "mmlu_continuation", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
+    {"name": "mmlu_pro", "selector": "mmlu_pro", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 70},
+    {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "num_fewshot": 4, "primary_metrics": ["exact_match"], "primary_filter": "strict-match", "aggregation": "single", "weight": 8},
+    {"name": "math", "selector": "minerva_math", "phase": "non_code", "num_fewshot": 4, "primary_metrics": ["math_verify", "exact_match"], "aggregation": "micro", "weight": 35},
     {"name": "humaneval", "selector": "humaneval", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 8},
     {"name": "mbpp", "selector": "mbpp", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 15},
     {"name": "evalplus", "selector": "humaneval_plus", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 10},
     {"name": "evalplus_mbpp", "selector": "mbpp_plus", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 18},
-    {"name": "bbh", "selector": "bbh", "phase": "non_code", "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 81},
-    {"name": "gpqa", "selector": "gpqa_main_zeroshot", "phase": "non_code", "primary_metrics": ["acc", "acc_norm"], "aggregation": "single", "weight": 4},
+    {"name": "bbh", "selector": "bbh", "phase": "non_code", "num_fewshot": 3, "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 81},
+    {"name": "gpqa", "selector": "gpqa_main_n_shot", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["acc", "acc_norm"], "aggregation": "single", "weight": 4},
     {"name": "cruxeval_o", "selector": "cruxeval_output", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 30},
     {
       "name": "multiple",
@@ -51,8 +51,8 @@
       "compute_bpb": false,
       "bpb_status": "N/A: the pinned official MultiPL-E source has no canonical translated reference completions."
     },
-    {"name": "bbeh", "selector": "bbeh", "phase": "non_code", "primary_metrics": ["bbeh_acc"], "aggregation": "bbeh_adjusted_harmonic", "weight": 92},
-    {"name": "supergpqa", "selector": "supergpqa", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 120}
+    {"name": "bbeh", "selector": "bbeh", "phase": "non_code", "num_fewshot": 0, "primary_metrics": ["bbeh_acc"], "aggregation": "bbeh_adjusted_harmonic", "weight": 92},
+    {"name": "supergpqa", "selector": "supergpqa_five_shot", "phase": "non_code", "fixed_num_fewshot": 5, "primary_metrics": ["acc"], "aggregation": "single", "weight": 120}
   ],
   "dataset_revisions": {
     "allenai/ai2_arc": "210d026faf9955653af8916fad021475a3f00453",
