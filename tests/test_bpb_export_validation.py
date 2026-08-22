@@ -1,10 +1,12 @@
 import copy
+import json
 
 import pytest
 
 from scripts.bpb_eval.merge_results import (
     build_summary,
     extract_rows,
+    load_results,
     manifest_rows,
     pinned_runtime_versions,
     validate_results,
@@ -74,6 +76,18 @@ def result(*, effective=2376, original=2376, dataset_revision=DATASET_REVISION):
             "packages": pinned_runtime_versions(),
         },
     }
+
+
+def test_load_results_accepts_local_checkpoint_directory_names(tmp_path):
+    model_dir = tmp_path / "__mnt__shared__checkpoints__step_100"
+    model_dir.mkdir()
+    (model_dir / "shard.json").write_text(json.dumps(result()), encoding="utf-8")
+    (tmp_path / "launch.json").write_text("{}", encoding="utf-8")
+
+    loaded = load_results(tmp_path)
+
+    assert len(loaded) == 1
+    assert loaded[0]["_path"] == str(model_dir / "shard.json")
 
 
 def test_validation_accepts_exact_pins_and_full_sample_count():

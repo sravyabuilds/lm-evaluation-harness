@@ -90,7 +90,7 @@ def task_family_map(suite: dict[str, Any]) -> dict[str, str]:
 
 def load_results(results_dir: Path) -> list[dict[str, Any]]:
     loaded = []
-    for path in sorted(results_dir.glob("Qwen__*/**/*.json")):
+    for path in sorted(results_dir.glob("*/*.json")):
         result = json.loads(path.read_text(encoding="utf-8"))
         if "results" not in result:
             continue
