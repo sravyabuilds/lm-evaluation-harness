@@ -1,15 +1,22 @@
 ---
 name: run-checkpoint-evals
-description: Run this repository's pinned lm-eval campaign for a user-supplied Hugging Face or Harkathon checkpoint on an authorized Ray GPU cluster, then validate and aggregate original task metrics and per-example BPB. Use when asked to evaluate a checkpoint or a run's latest checkpoint; do not use for training or unsandboxed executable-code evaluation.
+description: Run this repository's pinned lm-eval campaign for user-supplied Hugging Face or Harkathon checkpoints, including every completed checkpoint from explicitly identified W&B runs, on an authorized Ray GPU cluster. Validate and aggregate original task metrics and per-example BPB. Do not use for training or unsandboxed executable-code evaluation.
 ---
 
 # Run Checkpoint Evals
 
-Evaluate one immutable checkpoint with the campaign in `scripts/bpb_eval`, and
+Evaluate immutable checkpoints with the campaign in `scripts/bpb_eval`, and
 return release-quality original metrics and per-example byte-normalized NLL
-(BPB). Read `scripts/bpb_eval/README.md` and `scripts/bpb_eval/suite.json` before
-launching because they define the current tasks, shots, metrics, pins, seeds,
-and sandbox exclusions.
+(BPB). The runtime is this repository's `lm_eval` implementation; OLMES is only
+the source provenance for migrated task definitions and BPB behavior, never the
+evaluation runner. Read `scripts/bpb_eval/README.md` and
+`scripts/bpb_eval/suite.json` before launching because they define the current
+tasks, shots, metrics, pins, seeds, and sandbox exclusions.
+
+Run release campaigns from a clean checkout of this repository's `main` branch.
+Record `git rev-parse HEAD` with the results. Do not switch branches, pull,
+commit, push, or publish merely to satisfy this requirement; those mutations
+still need user authorization.
 
 ## Authority and scope
 
@@ -22,6 +29,16 @@ and sandbox exclusions.
   external sandbox documented in `lm_eval/tasks/CODE_EXECUTION.md` is ready.
 - Do not update a spreadsheet, commit, push, or publish results unless the user
   also requests that mutation.
+
+## Select the campaign mode
+
+- For one checkpoint or a run's current latest checkpoint, follow the workflow
+  below once.
+- When the user requests every checkpoint from one or more W&B runs, read
+  [references/wandb-checkpoint-campaigns.md](references/wandb-checkpoint-campaigns.md)
+  and apply this workflow independently to every complete, content-pinned
+  checkpoint. A W&B group or workspace URL is discovery context, not permission
+  to evaluate unrelated runs in the group.
 
 ## Prepare the checkpoint
 
