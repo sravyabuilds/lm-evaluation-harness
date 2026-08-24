@@ -1,5 +1,6 @@
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from scripts.bpb_eval import run_eval
 from scripts.bpb_eval.merge_results import build_summary
 from scripts.bpb_eval.ray_driver import (
+    RAY_PROPAGATED_ENV_NAMES,
     VLLM_PORT_BASE,
     VLLM_PORT_STRIDE,
     build_shards,
@@ -119,13 +121,14 @@ def test_runner_forwards_seed_overrides_without_eval_caches(tmp_path, monkeypatc
     }
 
 
-def test_suite_has_requested_22_families_plus_basic_skills():
+def test_suite_has_requested_23_families_plus_basic_skills():
     suite = load_suite()
     family_names = {family["name"] for family in suite["families"]}
 
-    assert suite["suite_id"] == "lm-eval-bpb-22-plus-basic-skills-v4"
-    assert len(family_names) == 23
+    assert suite["suite_id"] == "lm-eval-bpb-23-plus-basic-skills-v7"
+    assert len(family_names) == 24
     assert "basic_skills" in family_names
+    assert {"boolq", "mmlu_redux"}.issubset(family_names)
     assert suite["excluded"] == ["mrcr", "ruler"]
     assert not family_names.intersection(suite["excluded"])
     assert {model["name"] for model in suite["models"]} == {
@@ -150,9 +153,31 @@ def test_suite_has_requested_fewshot_policy_and_source_selectors():
         "math": 4,
     }
     assert families["gpqa"]["selector"] == "gpqa_main_n_shot"
+    assert families["gpqa"]["aggregation"] == "single"
     assert families["supergpqa"]["selector"] == "supergpqa_five_shot"
     assert families["supergpqa"]["fixed_num_fewshot"] == 5
     assert "num_fewshot" not in families["supergpqa"]
+    assert families["boolq"] == {
+        "name": "boolq",
+        "selector": "boolq",
+        "phase": "non_code",
+        "primary_metrics": ["acc"],
+        "aggregation": "single",
+        "weight": 1,
+    }
+    assert families["mmlu_redux"] == {
+        "name": "mmlu_redux",
+        "selector": "mmlu_redux_generative",
+        "phase": "non_code",
+        "num_fewshot": 5,
+        "primary_metrics": ["exact_match"],
+        "primary_filter": "default",
+        "aggregation": "micro",
+        "weight": 57,
+    }
+    assert load_suite()["dataset_revisions"]["fxmarty/mmlu-redux-2.0-ok"] == (
+        "8dd06e599d20d57e83b590d497c95869a2d18781"
+    )
 
 
 def test_non_code_shards_resolve_to_unique_leaf_tasks():
@@ -169,6 +194,8 @@ def test_non_code_shards_resolve_to_unique_leaf_tasks():
     assert bpb_mode["basic_skills_arithmetic_mc"] is False
     assert bpb_mode["mmlu_abstract_algebra"] is False
     assert bpb_mode["mmlu_abstract_algebra_continuation"] is True
+    assert bpb_mode["boolq"] is True
+    assert bpb_mode["mmlu_redux_abstract_algebra_generative"] is True
     num_fewshot = {
         task: count
         for shard in shards
@@ -176,10 +203,54 @@ def test_non_code_shards_resolve_to_unique_leaf_tasks():
     }
     assert num_fewshot["mmlu_abstract_algebra"] == 5
     assert num_fewshot["mmlu_abstract_algebra_continuation"] == 5
+    assert num_fewshot["mmlu_redux_abstract_algebra_generative"] == 5
     assert num_fewshot["gsm8k"] == 4
     assert num_fewshot["gpqa_main_n_shot"] == 5
+    assert "gpqa_diamond_n_shot" not in tasks
+    assert "gpqa_extended_n_shot" not in tasks
     assert "supergpqa_five_shot" not in num_fewshot
     assert not any("ruler" in task or "mrcr" in task for task in tasks)
+
+
+def test_boolq_and_mmlu_redux_summary_reports_original_metric_and_bpb():
+    families = {
+        family["name"]: family
+        for family in load_suite()["families"]
+        if family["name"] in {"boolq", "mmlu_redux"}
+    }
+    suite = {
+        "models": [{"name": "model"}],
+        "families": [families["boolq"], families["mmlu_redux"]],
+    }
+    _, family_by_task = build_shards(suite, "non_code", 2)
+    rows = []
+    for task, family_name in family_by_task.items():
+        original_metric = "acc" if family_name == "boolq" else "exact_match"
+        original_filter = "none" if family_name == "boolq" else "default"
+        for metric, filter_name, value in (
+            (original_metric, original_filter, 0.5),
+            ("bpb", "none", 1.5),
+        ):
+            rows.append(
+                {
+                    "Model": "model",
+                    "Family": family_name,
+                    "Task": task,
+                    "Metric": metric,
+                    "Filter": filter_name,
+                    "Value": value,
+                    "Samples": 1,
+                }
+            )
+
+    summaries = {row["Family"]: row for row in build_summary(rows, suite)}
+
+    assert summaries["boolq"]["Original Metric"] == "acc"
+    assert summaries["mmlu_redux"]["Original Metric"] == "exact_match"
+    for summary in summaries.values():
+        assert summary["Original Value"] == 0.5
+        assert summary["BPB"] == 1.5
+        assert summary["Status / Notes"] == "Complete"
 
 
 def test_phase_can_split_gated_family_without_changing_the_suite():
@@ -191,6 +262,7 @@ def test_phase_can_split_gated_family_without_changing_the_suite():
     )
 
     assert set(gpqa_families.values()) == {"gpqa"}
+    assert set(gpqa_families) == {"gpqa_main_n_shot"}
     assert "gpqa" not in set(public_families.values())
     assert set(public_families).isdisjoint(gpqa_families)
     assert len(gpqa_shards) == 1
@@ -228,10 +300,19 @@ def test_external_model_specs_replace_suite_models():
 def test_worker_subprocess_env_assigns_disjoint_vllm_port_range(monkeypatch):
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
     monkeypatch.setenv("VLLM_PORT", "9999")
+    monkeypatch.setenv("VLLM_CACHE_ROOT", "/shared/vllm-cache")
+    monkeypatch.setattr("scripts.bpb_eval.ray_driver.os.getpid", lambda: 4321)
 
     env = worker_subprocess_env()
 
     assert env["VLLM_PORT"] == str(VLLM_PORT_BASE + 7 * VLLM_PORT_STRIDE)
+    assert env["VLLM_CACHE_ROOT"] == str(
+        Path(tempfile.gettempdir()) / "lm-eval-vllm-4321-gpu7"
+    )
+
+
+def test_ray_propagates_the_local_gpqa_data_path():
+    assert "LM_EVAL_GPQA_DATA_DIR" in RAY_PROPAGATED_ENV_NAMES
 
 
 def test_all_phase_never_allocates_more_than_requested_workers():
@@ -312,6 +393,50 @@ def test_summary_uses_sample_weighted_bpb_and_bbeh_adjusted_harmonic():
 
     assert summary["Original Value"] == pytest.approx(2 / (100 + 1 / 0.51))
     assert summary["BPB"] == pytest.approx((1 * 1 + 3 * 2) / 3)
+
+
+def test_per_variant_families_are_reported_without_overlap_aggregation():
+    family = dict(
+        next(family for family in load_suite()["families"] if family["name"] == "gpqa")
+    )
+    family["aggregation"] = "per_variant"
+    suite = {"models": [{"name": "model"}], "families": [family]}
+    rows = []
+    for task, acc, bpb in (
+        ("gpqa_main_n_shot", 0.4, 1.4),
+        ("gpqa_diamond_n_shot", 0.5, 1.2),
+        ("gpqa_extended_n_shot", 0.3, 1.6),
+    ):
+        rows.extend(
+            [
+                {
+                    "Model": "model",
+                    "Family": "gpqa",
+                    "Task": task,
+                    "Metric": "acc",
+                    "Filter": "none",
+                    "Value": acc,
+                    "Samples": 1,
+                },
+                {
+                    "Model": "model",
+                    "Family": "gpqa",
+                    "Task": task,
+                    "Metric": "bpb",
+                    "Filter": "none",
+                    "Value": bpb,
+                    "Samples": 1,
+                },
+            ]
+        )
+
+    summary = build_summary(rows, suite)[0]
+
+    assert summary["Original Value"] is None
+    assert summary["BPB"] is None
+    assert summary["Status / Notes"] == (
+        "Complete; See Task Metrics for source GPQA variants"
+    )
 
 
 def test_summary_honors_the_family_primary_filter():

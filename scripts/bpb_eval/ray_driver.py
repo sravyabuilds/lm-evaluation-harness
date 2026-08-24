@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,13 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SUITE = Path(__file__).with_name("suite.json")
 VLLM_PORT_BASE = 20000
 VLLM_PORT_STRIDE = 100
+RAY_PROPAGATED_ENV_NAMES = (
+    "HF_HOME",
+    "HF_TOKEN_PATH",
+    "LM_EVAL_GPQA_DATA_DIR",
+    "LM_EVAL_PYTHON_EXECUTOR",
+    "LM_EVAL_MULTIPLE_EXECUTOR",
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -89,7 +97,7 @@ def resolve_leaves(manager: TaskManager, selector: str) -> list[str]:
             return
         seen.add(name)
         entry = manager.task_index[name]
-        if entry.kind is Kind.TASK:
+        if entry.kind in {Kind.TASK, Kind.PY_TASK}:
             leaves.append(name)
         elif entry.kind is Kind.GROUP:
             for child in entry.cfg["task"]:
@@ -138,7 +146,7 @@ def select_models(
 
 
 def worker_subprocess_env() -> dict[str, str]:
-    """Give each Ray GPU slot a disjoint vLLM port range on its host."""
+    """Give each Ray worker disjoint vLLM ports and compilation caches."""
     env = dict(os.environ)
     visible_devices = env.get("CUDA_VISIBLE_DEVICES", "").split(",", 1)[0]
     try:
@@ -148,6 +156,10 @@ def worker_subprocess_env() -> dict[str, str]:
             "Ray evaluation workers require a numeric CUDA_VISIBLE_DEVICES slot"
         ) from error
     env["VLLM_PORT"] = str(VLLM_PORT_BASE + gpu_index * VLLM_PORT_STRIDE)
+    cache_root = Path(tempfile.gettempdir()) / (
+        f"lm-eval-vllm-{os.getpid()}-gpu{gpu_index}"
+    )
+    env["VLLM_CACHE_ROOT"] = str(cache_root)
     return env
 
 
@@ -430,14 +442,10 @@ def main() -> None:
 
     import ray
 
-    propagated_names = (
-        "HF_HOME",
-        "HF_TOKEN_PATH",
-        "LM_EVAL_PYTHON_EXECUTOR",
-        "LM_EVAL_MULTIPLE_EXECUTOR",
-    )
     propagated_env = {
-        name: os.environ[name] for name in propagated_names if os.environ.get(name)
+        name: os.environ[name]
+        for name in RAY_PROPAGATED_ENV_NAMES
+        if os.environ.get(name)
     }
     ray.init(
         address="auto",

@@ -1,12 +1,19 @@
 dataset_path: "fxmarty/mmlu-redux-2.0-ok"
+class: !function task.MMLURedux
 test_split: test
 dataset_kwargs:
+  revision: 8dd06e599d20d57e83b590d497c95869a2d18781
   trust_remote_code: true
+fewshot_config:
+  sampler: first_n
+  target_delimiter: " "
 
 output_type: generate_until
 
 doc_to_text: "{{question.strip()}}\nA. {{choices[0]}}\nB. {{choices[1]}}\nC. {{choices[2]}}\nD. {{choices[3]}}\nPlease respond with the correct letter (A, B, C or D) without any additional comments, only the correct letter:"
 doc_to_target: "{{['A','B','C','D'][answer]}}"
+doc_to_bpb_text: "Question: {{question.strip()}}\nAnswer:"
+doc_to_bpb_target: "{{choices[answer]}}"
 target_delimiter: ":"
 generation_kwargs:
   until:

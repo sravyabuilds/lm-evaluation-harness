@@ -1,8 +1,8 @@
 # BPB evaluation campaign
 
-This directory defines the reproducible Qwen3.5 evaluation campaign requested
-for the 22 benchmark families in `suite.json`, plus the separately requested
-OLMES Basic Skills suite. MRCR and RULER are deliberately excluded.
+This directory defines the reproducible Qwen3.5 evaluation campaign for the 23
+benchmark families in `suite.json`, plus the separately requested OLMES Basic
+Skills suite. MRCR and RULER are deliberately excluded.
 
 ## What pinning means
 
@@ -39,14 +39,29 @@ task-metric summary uses only the MC forms, which show the answer choices and
 score their letter labels. BPB uses only the RC forms, whose targets are natural
 answer continuations rather than answer labels.
 
-The campaign fixes the requested prompt policy in `suite.json`: MMLU and
-MMLU-Pro are 5-shot, BBH is 3-shot, SuperGPQA uses its official fixed five-shot
-prompt, BBEH is 0-shot, GPQA is 5-shot, and GSM8K and Minerva MATH are 4-shot.
+BoolQ reports its original accuracy and scores the natural `yes`/`no`
+continuation for BPB. MMLU-Redux uses five deterministic, subject-matched
+demonstrations from the pinned original MMLU `dev` split with its
+generative-letter exact-match metric, while its BPB request scores the full
+correct answer text from a question-only `Answer:` prompt. Both family summaries
+are sample-weighted, so their BPB values remain per-example averages across the
+complete benchmark.
+
+The campaign fixes the requested prompt policy in `suite.json`: MMLU,
+MMLU-Redux, and MMLU-Pro are 5-shot, BBH is 3-shot, SuperGPQA uses its official
+fixed five-shot prompt, BBEH is 0-shot, GPQA is 5-shot, and GSM8K and Minerva
+MATH are 4-shot.
 The same demonstration prefix conditions BPB before the final benchmark item is
 rewritten to its natural-answer continuation form. SuperGPQA is marked
 separately as a fixed prompt so lm-eval does not sample another five examples on
 top of its five source demonstrations. GPQA and GSM8K are the only two of these
 families whose example selection depends on `fewshot_random_seed`.
+
+The default campaign reports `gpqa_main` (448 questions). The task integration
+also supports the overlapping `gpqa_diamond` (198) and `gpqa_extended` (546)
+source variants for explicit standalone runs. The fourth official file,
+`gpqa_experts`, is retained for provenance but is an expert-metadata table
+without questions or answers, so its model metrics are N/A.
 
 ## Ray launch
 
@@ -83,6 +98,18 @@ scripts/bpb_eval/run_ray.sh non_code results \
   --include-family gpqa --shard-prefix gpqa
 ```
 
+After accepting the GPQA terms, either mount an accepted Hugging Face token on
+the Ray head and workers, or provide an exact local mirror of the pinned source
+files. The local path must be readable at the same path on every Ray node. The
+task fails closed if a file is missing or its SHA-256 does not match the suite
+pin:
+
+```bash
+export LM_EVAL_GPQA_DATA_DIR=/mnt/shared/sravya/datasets/gpqa/633f5ee89ab8ad4522a9f850766b73f62147ffdd
+scripts/bpb_eval/run_ray.sh non_code results \
+  --include-family gpqa --shard-prefix gpqa
+```
+
 The `python_code` and `multiple` phases are double-gated and must only be run
 with their external sandbox configured. Generated programs must not execute in
 the Ray model-serving process. Python tasks require `LM_EVAL_PYTHON_EXECUTOR`
@@ -95,6 +122,18 @@ After fetching the shard directory, build the spreadsheet with:
 python scripts/bpb_eval/merge_results.py \
   --results-dir results \
   --output qwen35-bpb.xlsx
+```
+
+For an external or local checkpoint launched with `--model-spec`, pass that
+same JSON object to the exporter so validation uses the exact checkpoint and
+revision recorded by the shards:
+
+```bash
+MODEL_SPEC='{"name":"/mnt/shared/models/step_100/hf","revision":"step_100-0123456789abcdef"}'
+python scripts/bpb_eval/merge_results.py \
+  --results-dir results \
+  --output step-100.xlsx \
+  --model-spec "${MODEL_SPEC}"
 ```
 
 The workbook contains family summaries, every original/BPB leaf-task metric,

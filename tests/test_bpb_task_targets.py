@@ -1,14 +1,37 @@
+import hashlib
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
 
 from lm_eval.tasks._yaml_loader import load_yaml
 from lm_eval.tasks.commonsense_qa import utils as commonsense_qa_utils
+from lm_eval.tasks.gpqa.n_shot.task import (
+    GPQA_DATA_SHA256,
+    configure_gpqa_dataset,
+)
 from lm_eval.tasks.gpqa.zeroshot import utils as gpqa_utils
 from lm_eval.tasks.mmlu_pro import utils as mmlu_pro_utils
 from lm_eval.tasks.supergpqa import utils as supergpqa_utils
 from lm_eval.tasks.winogrande import preprocess_winogrande as winogrande_utils
+from lm_eval.utils import apply_template
 
 
 TASKS_DIR = Path(__file__).parents[1] / "lm_eval" / "tasks"
+
+
+def test_boolq_bpb_uses_the_gold_yes_or_no_continuation():
+    config = load_yaml(TASKS_DIR / "super_glue" / "boolq" / "default.yaml")
+    doc = {
+        "passage": "The sky appears blue in daylight.",
+        "question": "does the sky appear blue",
+        "label": 1,
+    }
+
+    assert apply_template(config["doc_to_text"], doc).endswith("\nAnswer:")
+    assert config["doc_to_choice"][doc[config["doc_to_target"]]] == "yes"
+    assert config["metric_list"] == [{"metric": "acc"}]
 
 
 def test_commonsense_qa_bpb_uses_question_and_full_correct_choice():
@@ -56,6 +79,50 @@ def test_mmlu_pro_bpb_excludes_options_and_scores_full_correct_choice():
     assert "Options:" in mmlu_pro_utils.doc_to_text(doc)
 
 
+def test_mmlu_redux_bpb_scores_the_full_correct_choice_not_its_letter():
+    config = load_yaml(
+        TASKS_DIR / "mmlu-redux" / "generative" / "_default_template_yaml"
+    )
+    doc = {
+        "question": " What is 2 + 2? ",
+        "choices": ["3", "4", "5", "6"],
+        "answer": 1,
+    }
+
+    assert apply_template(config["doc_to_bpb_text"], doc) == (
+        "Question: What is 2 + 2?\nAnswer:"
+    )
+    assert apply_template(config["doc_to_bpb_target"], doc) == "4"
+    assert apply_template(config["doc_to_target"], doc) == "B"
+    assert config["dataset_kwargs"]["revision"] == (
+        "8dd06e599d20d57e83b590d497c95869a2d18781"
+    )
+    assert config["fewshot_config"] == {
+        "sampler": "first_n",
+        "target_delimiter": " ",
+    }
+
+
+def test_mmlu_redux_uses_pinned_subject_matched_mmlu_dev_examples():
+    config = load_yaml(
+        TASKS_DIR / "mmlu-redux" / "generative" / "_default_template_yaml"
+    )
+    task_class = config["class"]
+    task = object.__new__(task_class)
+    task._config = SimpleNamespace(dataset_name="abstract_algebra")
+    fewshot_docs = object()
+
+    with patch("datasets.load_dataset", return_value=fewshot_docs) as load_dataset:
+        assert task.fewshot_docs() is fewshot_docs
+
+    load_dataset.assert_called_once_with(
+        "cais/mmlu",
+        "abstract_algebra",
+        split="dev",
+        revision="c30699e8356da336a370243923dbaf21066bb9fe",
+    )
+
+
 def test_gpqa_bpb_resolves_shuffled_label_to_full_correct_answer():
     doc = {
         "Question": "Which process emits light?",
@@ -68,6 +135,60 @@ def test_gpqa_bpb_resolves_shuffled_label_to_full_correct_answer():
 
     assert gpqa_utils.bpb_text(doc) == ("Question: Which process emits light?\nAnswer:")
     assert gpqa_utils.bpb_target(doc) == "Fluorescence"
+
+
+def test_gpqa_local_data_override_is_pinned_and_preserves_online_default(
+    tmp_path, monkeypatch
+):
+    online = {
+        "class": object(),
+        "dataset_path": "Idavidrein/gpqa",
+        "dataset_name": "gpqa_main",
+        "dataset_kwargs": {"revision": "pinned-revision"},
+        "metadata": {"version": 2.2},
+    }
+    monkeypatch.delenv("LM_EVAL_GPQA_DATA_DIR", raising=False)
+
+    assert configure_gpqa_dataset(online) == {
+        key: value for key, value in online.items() if key != "class"
+    }
+
+    csv_path = tmp_path / "gpqa_main.csv"
+    csv_path.write_text("Question,Correct Answer\n", encoding="utf-8")
+    digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    monkeypatch.setitem(GPQA_DATA_SHA256, "gpqa_main", digest)
+    monkeypatch.setenv("LM_EVAL_GPQA_DATA_DIR", str(tmp_path))
+
+    local = configure_gpqa_dataset(online)
+
+    assert local["dataset_path"] == "csv"
+    assert local["dataset_name"] is None
+    assert local["dataset_kwargs"] == {"data_files": {"train": str(csv_path.resolve())}}
+    assert local["metadata"] == {
+        "version": 2.2,
+        "dataset_repository": "Idavidrein/gpqa",
+        "dataset_revision": "633f5ee89ab8ad4522a9f850766b73f62147ffdd",
+        "dataset_config": "gpqa_main",
+        "local_data_file": "gpqa_main.csv",
+        "local_data_sha256": digest,
+    }
+
+
+def test_gpqa_local_data_fails_closed_for_missing_wrong_or_metadata_config(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LM_EVAL_GPQA_DATA_DIR", str(tmp_path))
+    base = {"dataset_path": "Idavidrein/gpqa", "dataset_name": "gpqa_main"}
+
+    with pytest.raises(FileNotFoundError, match="Pinned local GPQA file is missing"):
+        configure_gpqa_dataset(base)
+
+    (tmp_path / "gpqa_main.csv").write_text("wrong\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        configure_gpqa_dataset(base)
+
+    with pytest.raises(ValueError, match="not an evaluable question set"):
+        configure_gpqa_dataset({**base, "dataset_name": "gpqa_experts"})
 
 
 def test_supergpqa_bpb_excludes_options_and_scores_full_correct_choice():

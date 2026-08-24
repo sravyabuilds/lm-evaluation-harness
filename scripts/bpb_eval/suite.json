@@ -1,6 +1,6 @@
 {
-  "suite_id": "lm-eval-bpb-22-plus-basic-skills-v4",
-  "description": "The requested 22 benchmark families plus OLMES Basic Skills, with the requested few-shot policy; MRCR and RULER are intentionally excluded.",
+  "suite_id": "lm-eval-bpb-23-plus-basic-skills-v7",
+  "description": "The requested benchmark families plus MMLU-Redux and OLMES Basic Skills, with GPQA Main and the requested few-shot policy; MRCR and RULER are intentionally excluded.",
   "excluded": ["mrcr", "ruler"],
   "models": [
     {
@@ -31,6 +31,7 @@
     {"name": "socialiqa", "selector": "social_iqa", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 1},
     {"name": "winogrande", "selector": "winogrande", "phase": "non_code", "primary_metrics": ["acc"], "aggregation": "single", "weight": 2},
     {"name": "mmlu", "selector": "mmlu", "bpb_selector": "mmlu_continuation", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["acc"], "aggregation": "micro", "weight": 57},
+    {"name": "mmlu_redux", "selector": "mmlu_redux_generative", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["exact_match"], "primary_filter": "default", "aggregation": "micro", "weight": 57},
     {"name": "mmlu_pro", "selector": "mmlu_pro", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 70},
     {"name": "gsm8k", "selector": "gsm8k", "phase": "non_code", "num_fewshot": 4, "primary_metrics": ["exact_match"], "primary_filter": "strict-match", "aggregation": "single", "weight": 8},
     {"name": "math", "selector": "minerva_math", "phase": "non_code", "num_fewshot": 4, "primary_metrics": ["math_verify", "exact_match"], "aggregation": "micro", "weight": 35},
@@ -39,7 +40,15 @@
     {"name": "evalplus", "selector": "humaneval_plus", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 10},
     {"name": "evalplus_mbpp", "selector": "mbpp_plus", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 18},
     {"name": "bbh", "selector": "bbh", "phase": "non_code", "num_fewshot": 3, "primary_metrics": ["exact_match"], "aggregation": "micro", "weight": 81},
-    {"name": "gpqa", "selector": "gpqa_main_n_shot", "phase": "non_code", "num_fewshot": 5, "primary_metrics": ["acc", "acc_norm"], "aggregation": "single", "weight": 4},
+    {
+      "name": "gpqa",
+      "selector": "gpqa_main_n_shot",
+      "phase": "non_code",
+      "num_fewshot": 5,
+      "primary_metrics": ["acc", "acc_norm"],
+      "aggregation": "single",
+      "weight": 12
+    },
     {"name": "cruxeval_o", "selector": "cruxeval_output", "phase": "python_code", "primary_metrics": ["pass@1"], "aggregation": "single", "weight": 30},
     {
       "name": "multiple",
@@ -63,6 +72,7 @@
     "lighteval/siqa": "54c6a1f8cb6daf4f5abf24a601852612fb35eb25",
     "allenai/winogrande": "01e74176c63542e6b0bcb004dcdea22d94fb67b5",
     "cais/mmlu": "c30699e8356da336a370243923dbaf21066bb9fe",
+    "fxmarty/mmlu-redux-2.0-ok": "8dd06e599d20d57e83b590d497c95869a2d18781",
     "TIGER-Lab/MMLU-Pro": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
     "openai/gsm8k": "740312add88f781978c0658806c59bc2815b9866",
     "EleutherAI/hendrycks_math": "21a5633873b6a120296cce3e2df9d5550074f4a3",
@@ -77,10 +87,19 @@
     "nuprl/MultiPL-E": "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
     "m-a-p/SuperGPQA": "4430d4458112c7d4497fdcf94d7cc223313d6acf"
   },
+  "dataset_file_sha256": {
+    "Idavidrein/gpqa": {
+      "gpqa_main.csv": "acdeeac8f622267f2cd727d7d474202ea08dec80f7d3c3593b3ef8644f19b8e3",
+      "gpqa_diamond.csv": "41d1213cd7a4998605a26c2798500652572007161b3a92817ba46b35befcd305",
+      "gpqa_extended.csv": "0926ee24949d02ed6748eb75a2611546c34479e30ddc42efd01d6f1681aaa48a",
+      "gpqa_experts.csv": "ed1c6864ddfe4c8aaf67b665d9901d36ec4fa8c09f08c5c4e5509865bc41a672"
+    }
+  },
   "source_revisions": {
     "allenai/olmes": "5a51f502d463b8cdc4a2dcad7d7096c41ff1197e",
     "google-deepmind/bbeh": "80d12ca916b7158f22293fcf3144f4d3d854d4be",
     "SuperGPQA/SuperGPQA": "e31e8bf3e7089aef808be5ddecafd4538dee6e41",
-    "nuprl/MultiPL-E": "3025a531af7450e7df8b96fe0440e9804480bbad"
+    "nuprl/MultiPL-E": "3025a531af7450e7df8b96fe0440e9804480bbad",
+    "idavidrein/gpqa": "56686c06f5e19865c153de0fdb11be3890014df7"
   }
 }

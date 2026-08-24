@@ -9,6 +9,7 @@ from scripts.bpb_eval.merge_results import (
     load_results,
     manifest_rows,
     pinned_runtime_versions,
+    suite_with_model_specs,
     validate_results,
     validate_summary_for_release,
     write_xlsx,
@@ -88,6 +89,25 @@ def test_load_results_accepts_local_checkpoint_directory_names(tmp_path):
 
     assert len(loaded) == 1
     assert loaded[0]["_path"] == str(model_dir / "shard.json")
+
+
+def test_external_model_specs_replace_export_suite_models():
+    external_model = "/mnt/shared/models/step_100/hf"
+    external_revision = "step_100-0123456789abcdef"
+
+    configured = suite_with_model_specs(
+        suite(),
+        [
+            json.dumps(
+                {"name": external_model, "revision": external_revision}
+            )
+        ],
+    )
+
+    assert configured["models"] == [
+        {"name": external_model, "revision": external_revision}
+    ]
+    assert suite()["models"] == [{"name": MODEL, "revision": MODEL_REVISION}]
 
 
 def test_validation_accepts_exact_pins_and_full_sample_count():
@@ -188,6 +208,40 @@ def test_pinned_raw_json_dataset_url_is_verified():
     assert shard["_dataset_revision_status"]["arc_easy"] == (
         f"Verified dataset revision: {DATASET_REVISION}"
     )
+
+
+def test_pinned_local_gpqa_csv_is_verified_and_wrong_hash_is_rejected():
+    repository = "Idavidrein/gpqa"
+    revision = "gpqa-revision"
+    filename = "gpqa_main.csv"
+    digest = "a" * 64
+    local_suite = suite()
+    local_suite["dataset_revisions"][repository] = revision
+    local_suite["dataset_file_sha256"] = {repository: {filename: digest}}
+    shard = result(dataset_revision=None)
+    shard["configs"]["arc_easy"] = {
+        "dataset_path": "csv",
+        "dataset_name": None,
+        "dataset_kwargs": {"data_files": {"train": f"/data/gpqa/{filename}"}},
+        "metadata": {
+            "dataset_repository": repository,
+            "dataset_revision": revision,
+            "dataset_config": "gpqa_main",
+            "local_data_file": filename,
+            "local_data_sha256": digest,
+        },
+    }
+
+    validate_results([shard], local_suite, FAMILY_BY_TASK)
+
+    assert shard["_dataset_revision_status"]["arc_easy"] == (
+        f"Verified local dataset revision: {revision}; sha256={digest}"
+    )
+
+    wrong = copy.deepcopy(shard)
+    wrong["configs"]["arc_easy"]["metadata"]["local_data_sha256"] = "wrong"
+    with pytest.raises(ValueError, match="does not match suite pin"):
+        validate_results([wrong], local_suite, FAMILY_BY_TASK)
 
 
 def test_missing_dataset_revision_is_visible_and_not_release_complete():

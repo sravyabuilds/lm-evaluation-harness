@@ -15,9 +15,9 @@ from lm_eval.tasks import TaskManager
 
 
 try:
-    from scripts.bpb_eval.ray_driver import resolve_leaves
+    from scripts.bpb_eval.ray_driver import resolve_leaves, select_models
 except ModuleNotFoundError:  # direct ``python scripts/.../merge_results.py``
-    from ray_driver import resolve_leaves
+    from ray_driver import resolve_leaves, select_models
 
 
 BOOKKEEPING_RESULT_KEYS = {"alias", "name", "sample_count", "sample_len"}
@@ -49,6 +49,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
+        "--model-spec",
+        action="append",
+        default=[],
+        help=(
+            "Replace suite models with the same JSON name/revision object used "
+            "for a ray_driver --model-spec launch; repeat for multiple models."
+        ),
+    )
+    parser.add_argument(
         "--allow-incomplete",
         action="store_true",
         help=(
@@ -58,6 +67,17 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     return parser.parse_args()
+
+
+def suite_with_model_specs(
+    suite: dict[str, Any], model_specs: list[str]
+) -> dict[str, Any]:
+    """Return a suite whose model pins match an external-checkpoint launch."""
+    if not model_specs:
+        return suite
+    configured = dict(suite)
+    configured["models"] = select_models(suite, [], model_specs)
+    return configured
 
 
 def model_name(result: dict[str, Any]) -> str:
@@ -153,6 +173,45 @@ def _dataset_revision_status(
                 f"{expected_revision!r}"
             )
         return f"Verified dataset revision: {expected_revision}"
+
+    if dataset_path == "csv" and dataset_repository in suite.get(
+        "dataset_revisions", {}
+    ):
+        expected_revision = suite["dataset_revisions"][dataset_repository]
+        if metadata_revision != expected_revision:
+            raise ValueError(
+                f"{task}: local dataset metadata revision {metadata_revision!r} "
+                f"does not match suite pin {expected_revision!r}"
+            )
+        dataset_config = metadata.get("dataset_config")
+        local_data_file = metadata.get("local_data_file")
+        local_data_sha256 = metadata.get("local_data_sha256")
+        expected_hashes = suite.get("dataset_file_sha256", {}).get(
+            dataset_repository, {}
+        )
+        expected_sha256 = expected_hashes.get(local_data_file)
+        if expected_sha256 is None or local_data_sha256 != expected_sha256:
+            raise ValueError(
+                f"{task}: local {dataset_repository} file hash "
+                f"{local_data_sha256!r} does not match suite pin "
+                f"{expected_sha256!r}"
+            )
+        expected_file = f"{dataset_config}.csv"
+        data_files = dataset_kwargs.get("data_files") if dataset_kwargs else None
+        if (
+            local_data_file != expected_file
+            or not isinstance(data_files, dict)
+            or set(data_files) != {"train"}
+            or Path(data_files["train"]).name != expected_file
+        ):
+            raise ValueError(
+                f"{task}: local GPQA data_files do not identify the pinned "
+                f"config file {expected_file!r}"
+            )
+        return (
+            f"Verified local dataset revision: {expected_revision}; "
+            f"sha256={local_data_sha256}"
+        )
 
     # Local JSON tasks such as BBEH expose their pinned upstream source revision
     # in metadata instead of a Hugging Face dataset revision.
@@ -458,7 +517,7 @@ def build_summary(
                 [row for row in family_rows if row["Task"] in expected_bpb_tasks],
                 "bpb",
             )
-            bpb = _weighted(bpb_rows)
+            bpb = None if aggregation == "per_variant" else _weighted(bpb_rows)
             observed_tasks = {row["Task"] for row in family_rows}
             original_tasks = {row["Task"] for row in original_rows}
             bpb_tasks = {row["Task"] for row in bpb_rows}
@@ -665,7 +724,10 @@ def write_xlsx(
 
 def main() -> None:
     args = parse_args()
-    suite = json.loads(args.suite.read_text(encoding="utf-8"))
+    suite = suite_with_model_specs(
+        json.loads(args.suite.read_text(encoding="utf-8")),
+        args.model_spec,
+    )
     results = load_results(args.results_dir)
     family_by_task = task_family_map(suite)
     validate_results(

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Checkpoint Evals"
+  short_description: "Evaluate pinned checkpoints with lm-eval"
+  default_prompt: "Use $run-checkpoint-evals to evaluate this checkpoint and return validated original metrics and BPB."
