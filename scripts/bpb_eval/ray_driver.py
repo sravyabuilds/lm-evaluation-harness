@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,9 @@ RESULT_DIRECTORY_MODE = 0o2775
 RESULT_FILE_MODE = 0o664
 VLLM_PORT_BASE = 20000
 VLLM_PORT_STRIDE = 100
+VALID_OUTPUT_EXIT_GRACE_SECONDS = 120
+PROCESS_GROUP_EXIT_GRACE_SECONDS = 15
+WORKER_POLL_SECONDS = 1
 RAY_PROPAGATED_ENV_NAMES = (
     "HF_HOME",
     "HF_TOKEN_PATH",
@@ -163,6 +167,74 @@ def worker_subprocess_env() -> dict[str, str]:
     )
     env["VLLM_CACHE_ROOT"] = str(cache_root)
     return env
+
+
+def completed_output_is_valid(output: Path) -> bool:
+    """Return whether run_eval atomically published its final result payload."""
+    try:
+        payload = json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return isinstance(payload, dict) and all(
+        key in payload
+        for key in ("results", "configs", "bpb_eval_runtime", "bpb_eval_shard")
+    )
+
+
+def run_worker_command(
+    command: list[str],
+    *,
+    log: Any,
+    output: Path,
+    env: dict[str, str],
+    valid_output_exit_grace_seconds: float = VALID_OUTPUT_EXIT_GRACE_SECONDS,
+    process_group_exit_grace_seconds: float = PROCESS_GROUP_EXIT_GRACE_SECONDS,
+    poll_seconds: float = WORKER_POLL_SECONDS,
+) -> tuple[int, bool]:
+    """Run one shard and recover from a post-result vLLM teardown hang.
+
+    ``run_eval.py`` publishes its JSON via an atomic rename at the very end of
+    successful evaluation. Some vLLM EngineCore processes can nevertheless
+    remain alive during interpreter teardown. Once that final payload has
+    validated continuously for the configured grace period, terminate only
+    the shard's process group and treat the already-published result as the
+    successful outcome.
+    """
+    process = subprocess.Popen(  # noqa: S603 - fixed interpreter and script
+        command,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=env,
+        start_new_session=True,
+    )
+    valid_since: float | None = None
+    while True:
+        returncode = process.poll()
+        if returncode is not None:
+            return returncode, False
+
+        if completed_output_is_valid(output):
+            now = time.monotonic()
+            valid_since = now if valid_since is None else valid_since
+            if now - valid_since >= valid_output_exit_grace_seconds:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=process_group_exit_grace_seconds)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+                return 0, True
+        else:
+            valid_since = None
+        time.sleep(poll_seconds)
 
 
 def leaf_weight(family: dict[str, Any], task: str, leaf_count: int) -> float:
@@ -364,12 +436,10 @@ def run_shard(
     log_path = output.with_suffix(".log")
     started = time.time()
     with log_path.open("w", encoding="utf-8") as log:
-        completed = subprocess.run(  # noqa: S603 - fixed interpreter and script
+        returncode, forced_teardown = run_worker_command(
             command,
-            text=True,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=False,
+            log=log,
+            output=output,
             env=worker_subprocess_env(),
         )
     log_path.chmod(RESULT_FILE_MODE)
@@ -380,7 +450,8 @@ def run_shard(
         "num_fewshot_by_task": num_fewshot_by_task,
         "compute_bpb": compute_bpb,
         "data_parallel_size": data_parallel_size,
-        "returncode": completed.returncode,
+        "returncode": returncode,
+        "forced_teardown_after_valid_output": forced_teardown,
         "elapsed_seconds": time.time() - started,
         "output": str(output),
         "log": str(log_path),
@@ -392,7 +463,7 @@ def run_shard(
             "fewshot": fewshot_random_seed,
         },
     }
-    if completed.returncode:
+    if returncode:
         raise RuntimeError(json.dumps(status))
     return status
 

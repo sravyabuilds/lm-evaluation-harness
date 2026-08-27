@@ -1,4 +1,5 @@
 import json
+import signal
 import stat
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from scripts.bpb_eval.ray_driver import (
     VLLM_PORT_BASE,
     VLLM_PORT_STRIDE,
     build_shards,
+    run_worker_command,
     select_models,
     worker_subprocess_env,
 )
@@ -311,6 +313,61 @@ def test_worker_subprocess_env_assigns_disjoint_vllm_port_range(monkeypatch):
     assert env["VLLM_CACHE_ROOT"] == str(
         Path(tempfile.gettempdir()) / "lm-eval-vllm-4321-gpu7"
     )
+
+
+def test_worker_command_terminates_only_after_final_output_validates(
+    tmp_path, monkeypatch
+):
+    output = tmp_path / "result.json"
+    output.write_text(
+        json.dumps(
+            {
+                "results": {"task": {"acc,none": 0.5}},
+                "configs": {"task": {}},
+                "bpb_eval_runtime": {},
+                "bpb_eval_shard": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls = {}
+
+    class FakeProcess:
+        pid = 4321
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            calls["wait_timeout"] = timeout
+            return -signal.SIGTERM
+
+    def fake_popen(command, **kwargs):
+        calls["command"] = command
+        calls["popen_kwargs"] = kwargs
+        return FakeProcess()
+
+    monkeypatch.setattr("scripts.bpb_eval.ray_driver.subprocess.Popen", fake_popen)
+    monkeypatch.setattr(
+        "scripts.bpb_eval.ray_driver.os.killpg",
+        lambda pid, sig: calls.setdefault("killpg", (pid, sig)),
+    )
+
+    returncode, forced_teardown = run_worker_command(
+        ["python", "run_eval.py"],
+        log=None,
+        output=output,
+        env={},
+        valid_output_exit_grace_seconds=0,
+        process_group_exit_grace_seconds=3,
+        poll_seconds=0,
+    )
+
+    assert returncode == 0
+    assert forced_teardown is True
+    assert calls["killpg"] == (4321, signal.SIGTERM)
+    assert calls["wait_timeout"] == 3
+    assert calls["popen_kwargs"]["start_new_session"] is True
 
 
 def test_ray_propagates_the_local_gpqa_data_path():
