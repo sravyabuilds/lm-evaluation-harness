@@ -183,15 +183,16 @@ python scripts/bpb_eval/checkpoint_eval.py run \
   --training-run-id n9938iqn \
   --training-run-url https://wandb.ai/entity/project/runs/n9938iqn \
   --wandb-entity entity \
-  --wandb-project evaluation-project \
   --workers-per-model 8
 ```
 
 The coordinator creates one W&B run per benchmark attempt with
 `job_type=evaluation`, groups it by training run and checkpoint, logs every
 scalar metric, and records its run ID and URL in the local attempt metadata and
-checkpoint summary. W&B is required by default; use `--wandb-optional` for a
-fail-soft run or the explicit `--no-wandb` escape hatch for offline testing.
+checkpoint summary. New runs default to the dedicated `on-device evals`
+project; set `WANDB_PROJECT` or pass `--wandb-project` to override it. W&B is
+required by default; use `--wandb-optional` for a fail-soft run or the explicit
+`--no-wandb` escape hatch for offline testing.
 Install the coordinator and plot dependencies with
 `pip install -e '.[wandb,plots]'` in the environment that invokes these scripts.
 

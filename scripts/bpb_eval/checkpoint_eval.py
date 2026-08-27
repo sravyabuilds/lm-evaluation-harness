@@ -64,6 +64,7 @@ except ModuleNotFoundError:  # direct ``python scripts/.../checkpoint_eval.py``
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SUITE = Path(__file__).with_name("suite.json")
+DEFAULT_WANDB_PROJECT = "on-device evals"
 SEED_DEFAULTS = {
     "model": 0,
     "python": 0,
@@ -525,7 +526,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     run.add_argument(
         "--fewshot-random-seed", type=int, default=SEED_DEFAULTS["fewshot"]
     )
-    run.add_argument("--wandb-project", default=os.environ.get("WANDB_PROJECT"))
+    run.add_argument(
+        "--wandb-project",
+        default=os.environ.get("WANDB_PROJECT") or DEFAULT_WANDB_PROJECT,
+    )
     run.add_argument("--wandb-entity", default=os.environ.get("WANDB_ENTITY"))
     run.add_argument("--wandb-mode", choices=("online", "offline", "disabled"))
     run.add_argument("--wandb-tag", action="append", default=[])

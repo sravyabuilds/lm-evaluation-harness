@@ -4,11 +4,13 @@ from pathlib import Path
 import pytest
 
 from scripts.bpb_eval.checkpoint_eval import (
+    DEFAULT_WANDB_PROJECT,
     _driver_command,
     _family_suite,
     canonical_metric_rows,
     checkpoint_identity,
     metrics_for_wandb,
+    parse_args,
 )
 
 
@@ -31,6 +33,32 @@ def test_checkpoint_identity_requires_exact_complete_step(tmp_path):
 
     with pytest.raises(ValueError, match="does not match step"):
         checkpoint_identity(checkpoint, 280_000)
+
+
+def test_checkpoint_eval_uses_dedicated_wandb_project_by_default(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("WANDB_PROJECT", raising=False)
+
+    args = parse_args(
+        [
+            "run",
+            "--model-dir",
+            str(tmp_path / "model"),
+            "--step",
+            "260000",
+            "--benchmark",
+            "arc_easy",
+            "--model",
+            str(tmp_path / "model" / "eval_hf" / "step_260000"),
+            "--revision",
+            "step_260000-revision",
+            "--training-run-id",
+            "training-run",
+        ]
+    )
+
+    assert args.wandb_project == DEFAULT_WANDB_PROJECT == "on-device evals"
 
 
 def test_canonical_rows_keep_every_leaf_metric_and_add_family_aggregates():
