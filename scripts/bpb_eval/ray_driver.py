@@ -18,6 +18,8 @@ from lm_eval.tasks._index import Kind
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SUITE = Path(__file__).with_name("suite.json")
+RESULT_DIRECTORY_MODE = 0o2775
+RESULT_FILE_MODE = 0o664
 VLLM_PORT_BASE = 20000
 VLLM_PORT_STRIDE = 100
 RAY_PROPAGATED_ENV_NAMES = (
@@ -325,6 +327,7 @@ def run_shard(
 ) -> dict[str, Any]:
     output = Path(results_dir) / model["name"].replace("/", "__") / f"{shard_id}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.chmod(RESULT_DIRECTORY_MODE)
     command = [
         python_executable,
         str(ROOT / "scripts/bpb_eval/run_eval.py"),
@@ -369,6 +372,7 @@ def run_shard(
             check=False,
             env=worker_subprocess_env(),
         )
+    log_path.chmod(RESULT_FILE_MODE)
     status = {
         "model": model["name"],
         "shard_id": shard_id,
@@ -412,6 +416,7 @@ def main() -> None:
         exclude_families=set(args.exclude_family),
     )
     args.results_dir.mkdir(parents=True, exist_ok=True)
+    args.results_dir.chmod(RESULT_DIRECTORY_MODE)
     shard_prefix = args.shard_prefix or args.phase
     launch_manifest = {
         "suite": suite,
@@ -436,9 +441,11 @@ def main() -> None:
             "fewshot": args.fewshot_random_seed,
         },
     }
-    (args.results_dir / f"launch-{shard_prefix}.json").write_text(
+    launch_manifest_path = args.results_dir / f"launch-{shard_prefix}.json"
+    launch_manifest_path.write_text(
         json.dumps(launch_manifest, indent=2) + "\n", encoding="utf-8"
     )
+    launch_manifest_path.chmod(RESULT_FILE_MODE)
 
     import ray
 
@@ -485,9 +492,11 @@ def main() -> None:
         completed_statuses.append(status)
         print(json.dumps(status, sort_keys=True), flush=True)
 
-    (args.results_dir / f"completed-{shard_prefix}.json").write_text(
+    completed_manifest_path = args.results_dir / f"completed-{shard_prefix}.json"
+    completed_manifest_path.write_text(
         json.dumps(completed_statuses, indent=2) + "\n", encoding="utf-8"
     )
+    completed_manifest_path.chmod(RESULT_FILE_MODE)
 
 
 if __name__ == "__main__":

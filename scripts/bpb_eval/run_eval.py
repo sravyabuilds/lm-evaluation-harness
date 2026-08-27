@@ -21,6 +21,7 @@ from lm_eval.utils import handle_non_serializable
 
 
 ROOT = Path(__file__).resolve().parents[2]
+RESULT_FILE_MODE = 0o664
 PINNED_PACKAGES = (
     "lm_eval",
     "transformers",
@@ -258,6 +259,7 @@ def main() -> None:
         handle.write("\n")
         temporary = Path(handle.name)
     temporary.replace(args.output)
+    args.output.chmod(RESULT_FILE_MODE)
 
 
 if __name__ == "__main__":

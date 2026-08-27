@@ -140,3 +140,76 @@ The workbook contains family summaries, every original/BPB leaf-task metric,
 and the complete pin/runtime manifest. The exporter computes the official BBEH
 adjusted harmonic mean from the 23 per-task accuracies and family BPB as the
 sample-weighted mean of leaf-task BPB values.
+
+## Model-local evaluation artifacts
+
+`eval_artifacts.py` stores every benchmark separately under the model directory:
+
+```text
+<model>/evals/checkpoint_<step>/<benchmark>/attempts/<UTC>-<config-hash>/
+├── attempt_manifest.json
+├── status.json
+├── outputs/
+└── scores/
+    ├── metrics.json
+    └── metrics.csv
+```
+
+Reruns always receive a new timestamped attempt directory. After a successful
+attempt is explicitly selected, `summarize` writes checkpoint-level
+`eval_summary.json` and `eval_summary.csv` containing every selected metric.
+The JSON summary also keeps a compact inventory of every attempt, including
+timestamps, status, selection state, and W&B details, without copying metrics
+from unselected reruns.
+All writes managed by the artifact layer are atomic, checkpoint-locked, and
+group-readable. There is no automatic retention or cleanup policy; these are
+durable evaluation records. Run
+`python scripts/bpb_eval/eval_artifacts.py --help` for the standalone
+`checkpoint`, `start`, `status`, `metrics`, `select`, and `summarize` commands.
+
+`checkpoint_eval.py` is the coordinator that applies this layout while running
+one suite family. It preserves every leaf metric, adds the benchmark-level
+original metric and BPB aggregates, validates the result shards, selects the
+first successful attempt, and rebuilds the checkpoint summary. A later rerun is
+retained but replaces the selected attempt only when `--select` is passed.
+
+```bash
+python scripts/bpb_eval/checkpoint_eval.py run \
+  --model-dir /mnt/shared/models/my-training-run \
+  --step 260000 \
+  --benchmark mmlu \
+  --model /mnt/shared/models/my-training-run/eval_hf/step_260000 \
+  --revision step_260000-0123456789abcdef \
+  --training-run-id n9938iqn \
+  --training-run-url https://wandb.ai/entity/project/runs/n9938iqn \
+  --wandb-entity entity \
+  --wandb-project evaluation-project \
+  --workers-per-model 8
+```
+
+The coordinator creates one W&B run per benchmark attempt with
+`job_type=evaluation`, groups it by training run and checkpoint, logs every
+scalar metric, and records its run ID and URL in the local attempt metadata and
+checkpoint summary. W&B is required by default; use `--wandb-optional` for a
+fail-soft run or the explicit `--no-wandb` escape hatch for offline testing.
+Install the coordinator and plot dependencies with
+`pip install -e '.[wandb,plots]'` in the environment that invokes these scripts.
+
+## Checkpoint plots
+
+`plot_checkpoint_curves.py` reads selected metrics directly from each series'
+`evals/checkpoint_*/eval_summary.json`. Its JSON config declares the primary,
+reference, and control curves; the original metric for each benchmark; static
+model baselines; random baselines; and either a checkpoint-step or
+training-token x-axis. Start from `plot_config.example.json`, replace the model
+paths and baseline values, then run:
+
+```bash
+python scripts/bpb_eval/plot_checkpoint_curves.py path/to/plot_config.json
+```
+
+Each invocation writes `all_task_metrics.png`, `all_bpb.png`, the long-form plot
+data, the resolved config, and a hashed manifest beneath
+`<primary-model>/evals/plots/<plot-name>/<timestamp>-<config-hash>/`. Series may
+end at different checkpoints. Ambiguous leaf metrics fail closed instead of
+being silently treated as benchmark aggregates.

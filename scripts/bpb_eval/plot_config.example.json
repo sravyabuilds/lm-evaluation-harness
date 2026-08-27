@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "plot_name": "dolma-comparison",
+  "x_axis": "tokens",
+  "series": [
+    {
+      "id": "dolma-2n",
+      "label": "Dolma3 — 2 nodes",
+      "role": "primary",
+      "model_dir": "/mnt/shared/models/dolma-2n",
+      "token_accounting": {
+        "global_batch_size": 64,
+        "sequence_length": 4096
+      }
+    },
+    {
+      "id": "fineweb-2n",
+      "label": "FineWeb — 2 nodes",
+      "role": "reference",
+      "model_dir": "/mnt/shared/models/fineweb-2n",
+      "token_accounting": {
+        "global_batch_size": 64,
+        "sequence_length": 4096
+      }
+    },
+    {
+      "id": "dolma-8n",
+      "label": "Dolma3 — 8 nodes",
+      "role": "control",
+      "model_dir": "/mnt/shared/models/dolma-8n",
+      "token_accounting": {
+        "global_batch_size": 128,
+        "sequence_length": 4096
+      }
+    }
+  ],
+  "benchmarks": [
+    {
+      "id": "hellaswag",
+      "label": "HellaSwag",
+      "task_metric": {
+        "metric": "acc_norm",
+        "filter": "none"
+      }
+    },
+    {
+      "id": "gpqa",
+      "label": "GPQA",
+      "task_metric": {
+        "metric": "acc",
+        "filter": "none"
+      }
+    }
+  ],
+  "baselines": [
+    {
+      "id": "qwen-0.8b",
+      "label": "Qwen 0.8B",
+      "values": {
+        "task_metrics": {
+          "hellaswag": null,
+          "gpqa": null
+        },
+        "bpb": {
+          "hellaswag": null,
+          "gpqa": null
+        }
+      }
+    },
+    {
+      "id": "qwen-2b",
+      "label": "Qwen 2B",
+      "values": {
+        "task_metrics": {
+          "hellaswag": null,
+          "gpqa": null
+        },
+        "bpb": {
+          "hellaswag": null,
+          "gpqa": null
+        }
+      }
+    }
+  ],
+  "random_baselines": {
+    "hellaswag": 0.25,
+    "gpqa": 0.25
+  }
+}

@@ -1,4 +1,5 @@
 import json
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -110,6 +111,7 @@ def test_runner_forwards_seed_overrides_without_eval_caches(tmp_path, monkeypatc
     assert captured["rewrite_requests_cache"] is False
     assert captured["delete_requests_cache"] is False
     shard = json.loads(output.read_text(encoding="utf-8"))["bpb_eval_shard"]
+    assert stat.S_IMODE(output.stat().st_mode) == 0o664
     assert shard["cache"] == {"model_responses": False, "requests": False}
     assert shard["num_fewshot_by_task"] == {"arc_easy": 4}
     assert shard["seeds"] == {
