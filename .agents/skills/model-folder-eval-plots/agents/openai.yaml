@@ -1,0 +1,4 @@
+interface:
+  display_name: "Model Folder Eval Plots"
+  short_description: "Evaluate model folders and plot checkpoint curves"
+  default_prompt: "Use $model-folder-eval-plots to evaluate these model folders as needed and generate combined task-metric and BPB curves."
