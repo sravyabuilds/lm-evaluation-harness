@@ -19,7 +19,7 @@ import re
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -67,14 +67,14 @@ METRIC_CORE_FIELDS = frozenset(METRIC_COLUMNS) - {"extra_json"}
 
 def utc_now() -> datetime:
     """Return an aware UTC timestamp."""
-    return datetime.now(UTC)
+    return datetime.now(timezone.utc)
 
 
 def format_timestamp(value: datetime) -> str:
     """Return a compact, filesystem-safe UTC timestamp with microseconds."""
     if value.tzinfo is None:
         raise ValueError("Attempt timestamps must be timezone-aware")
-    return value.astimezone(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    return value.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
 
 
 def iso_timestamp(value: datetime | None = None) -> str:
@@ -82,7 +82,7 @@ def iso_timestamp(value: datetime | None = None) -> str:
     timestamp = value or utc_now()
     if timestamp.tzinfo is None:
         raise ValueError("Timestamps must be timezone-aware")
-    return timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def canonical_json(value: Any) -> str:
