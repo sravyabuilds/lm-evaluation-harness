@@ -72,6 +72,29 @@ def inspect_export(path: Path) -> dict[str, Any]:
     }
 
 
+def configure_harkathon_imports(source_root: str | Path) -> Path:
+    """Put Harkathon's pinned Megatron fork first for this and spawned processes."""
+
+    root = Path(source_root).expanduser().resolve(strict=True)
+    megatron_root = root / "third-party" / "Megatron-LM"
+    if not megatron_root.is_dir():
+        raise FileNotFoundError(
+            f"Harkathon's pinned Megatron-LM checkout is missing: {megatron_root}"
+        )
+
+    required = [str(megatron_root), str(root)]
+    inherited = os.environ.get("PYTHONPATH", "").split(os.pathsep)
+    pythonpath = required + [
+        entry for entry in inherited if entry and entry not in required
+    ]
+    os.environ["PYTHONPATH"] = os.pathsep.join(pythonpath)
+    for entry in reversed(required):
+        while entry in sys.path:
+            sys.path.remove(entry)
+        sys.path.insert(0, entry)
+    return root
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint", type=Path)
@@ -103,8 +126,8 @@ def main() -> None:
     import ray
 
     def convert(checkpoint_path: str, source_root: str) -> dict[str, Any]:
-        os.chdir(source_root)
-        sys.path.insert(0, source_root)
+        configured_root = configure_harkathon_imports(source_root)
+        os.chdir(configured_root)
         from harkathon.framework.benchmark.hf_export import ensure_hf_export
 
         started = time.time()

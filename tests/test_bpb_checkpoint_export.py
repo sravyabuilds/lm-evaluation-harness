@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,10 +47,30 @@ def test_hf_export_requires_config_tokenizer_and_nonempty_weights(tmp_path):
 
     assert inspected["weight_files"] == ["model.safetensors"]
     assert inspected["weight_bytes"] == len(b"weights")
-    assert inspected["weight_sha256"] == {
-        "model.safetensors": MODULE.sha256(weight)
-    }
+    assert inspected["weight_sha256"] == {"model.safetensors": MODULE.sha256(weight)}
 
     weight.write_bytes(b"")
     with pytest.raises(FileNotFoundError, match="Incomplete Hugging Face export"):
         MODULE.inspect_export(export)
+
+
+def test_harkathon_imports_prefer_pinned_megatron_for_spawned_processes(
+    tmp_path, monkeypatch
+):
+    harkathon = tmp_path / "Harkathon"
+    megatron = harkathon / "third-party" / "Megatron-LM"
+    megatron.mkdir(parents=True)
+    stock_megatron = tmp_path / "stock" / "Megatron-LM"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(stock_megatron), "keep"]))
+    monkeypatch.setattr(sys, "path", [str(stock_megatron), "keep"])
+
+    configured = MODULE.configure_harkathon_imports(harkathon)
+
+    assert configured == harkathon.resolve()
+    assert os.environ["PYTHONPATH"].split(os.pathsep) == [
+        str(megatron.resolve()),
+        str(harkathon.resolve()),
+        str(stock_megatron),
+        "keep",
+    ]
+    assert sys.path[:2] == [str(megatron.resolve()), str(harkathon.resolve())]
