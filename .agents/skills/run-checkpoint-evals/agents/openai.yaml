@@ -1,4 +1,4 @@
 interface:
   display_name: "Run Checkpoint Evals"
-  short_description: "Evaluate or monitor checkpoints with lm-eval"
-  default_prompt: "Use $run-checkpoint-evals to evaluate these checkpoints with lm-eval and return validated original metrics and BPB."
+  short_description: "Evaluate, refresh plots, and publish reports"
+  default_prompt: "Use $run-checkpoint-evals to evaluate these checkpoints, refresh intermediate step/token plots, and update the W&B report."

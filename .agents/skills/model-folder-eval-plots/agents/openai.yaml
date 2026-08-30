@@ -1,4 +1,4 @@
 interface:
   display_name: "Model Folder Eval Plots"
-  short_description: "Evaluate model folders and plot checkpoint curves"
-  default_prompt: "Use $model-folder-eval-plots to evaluate these model folders as needed and generate combined task-metric and BPB curves."
+  short_description: "Plot model folders and resumed-run lineages"
+  default_prompt: "Use $model-folder-eval-plots to generate deterministic step/token curves from these model folders, stitching parent and resumed runs when requested."

@@ -2,7 +2,7 @@ import csv
 import json
 import stat
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -10,7 +10,7 @@ import pytest
 from scripts.bpb_eval.eval_artifacts import EvalArtifactStore, config_sha256
 
 
-NOW = datetime(2026, 8, 27, 4, 30, 0, tzinfo=UTC)
+NOW = datetime(2026, 8, 27, 4, 30, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -164,9 +164,7 @@ def test_reruns_are_immutable_and_selection_is_explicit(store):
 
 
 def test_unselected_benchmark_is_visible_but_has_no_summary_metrics(store):
-    attempt = store.create_attempt(
-        300_000, "hellaswag", {"seed": 1}, timestamp=NOW
-    )
+    attempt = store.create_attempt(300_000, "hellaswag", {"seed": 1}, timestamp=NOW)
 
     summary = store.build_summary(300_000)
 

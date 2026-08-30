@@ -7,13 +7,18 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 DIRECTORY_MODE = 0o2775
@@ -23,19 +28,19 @@ ROLES = ("primary", "reference", "control")
 KINDS = ("task_metric", "bpb")
 STYLES = (
     {"color": "#2563EB", "marker": "o", "linestyle": "-", "linewidth": 2.1},
-    {"color": "#7C3AED", "marker": "s", "linestyle": "-", "linewidth": 2.0},
-    {"color": "#DC2626", "marker": "D", "linestyle": "-", "linewidth": 2.0},
+    {"color": "#0D9488", "marker": "s", "linestyle": "-", "linewidth": 2.0},
+    {"color": "#D97706", "marker": "D", "linestyle": "-", "linewidth": 2.0},
     {"color": "#059669", "marker": "^", "linestyle": "-", "linewidth": 2.0},
-    {"color": "#D97706", "marker": "v", "linestyle": "-", "linewidth": 2.0},
+    {"color": "#4B5563", "marker": "v", "linestyle": "-", "linewidth": 2.0},
     {"color": "#0891B2", "marker": "P", "linestyle": "-", "linewidth": 2.0},
-    {"color": "#9333EA", "marker": "X", "linestyle": "-", "linewidth": 2.0},
-    {"color": "#4B5563", "marker": "*", "linestyle": "-", "linewidth": 2.0},
+    {"color": "#65A30D", "marker": "X", "linestyle": "-", "linewidth": 2.0},
+    {"color": "#CA8A04", "marker": "*", "linestyle": "-", "linewidth": 2.0},
 )
 BASELINE_STYLES = (
     {"color": "#D97706", "linestyle": ":"},
     {"color": "#059669", "linestyle": ":"},
     {"color": "#0891B2", "linestyle": ":"},
-    {"color": "#9333EA", "linestyle": ":"},
+    {"color": "#4B5563", "linestyle": ":"},
 )
 LABELS = {
     "arc_challenge": "ARC Challenge",
@@ -157,7 +162,9 @@ def _selected_aggregates(
             row = matches[0]
             metric = row.get("metric")
             if not isinstance(metric, str) or not metric:
-                raise InputError(f"Aggregate without metric for {benchmark} in {source}")
+                raise InputError(
+                    f"Aggregate without metric for {benchmark} in {source}"
+                )
             selector = {"metric": metric}
             for key in ("task", "filter"):
                 value = row.get(key)
@@ -172,7 +179,9 @@ def _selected_aggregates(
 def _summaries(model_dir: Path) -> list[tuple[Path, dict[str, Any]]]:
     paths = sorted((model_dir / "evals").glob("checkpoint_*/eval_summary.json"))
     if not paths:
-        raise InputError(f"No checkpoint eval summaries found below {model_dir / 'evals'}")
+        raise InputError(
+            f"No checkpoint eval summaries found below {model_dir / 'evals'}"
+        )
     output = []
     seen_steps = set()
     for path in paths:
@@ -215,14 +224,18 @@ def discover_benchmarks(
     for benchmark, kinds in observed.items():
         for kind, choices in kinds.items():
             if len(choices) > 1:
-                rendered = {str(dict(choice)): paths for choice, paths in choices.items()}
+                rendered = {
+                    str(dict(choice)): paths for choice, paths in choices.items()
+                }
                 raise InputError(
                     f"Inconsistent {kind} selector for {benchmark}: {rendered}"
                 )
     if requested:
         unknown = sorted(set(requested) - set(observed))
         if unknown:
-            raise InputError(f"Requested benchmarks have no selected metrics: {unknown}")
+            raise InputError(
+                f"Requested benchmarks have no selected metrics: {unknown}"
+            )
         names = list(dict.fromkeys(requested))
     else:
         rank = {name: index for index, name in enumerate(suite_order)}
@@ -292,7 +305,7 @@ def _optional_float(value: Any, where: str) -> float | None:
         result = float(value)
     except (TypeError, ValueError) as exc:
         raise InputError(f"Expected a number or blank at {where}: {value!r}") from exc
-    if not result == result or result in (float("inf"), float("-inf")):
+    if not math.isfinite(result):
         raise InputError(f"Expected a finite number at {where}: {value!r}")
     return result
 
@@ -317,9 +330,7 @@ def _load_baseline_summaries(
     values: dict[str, dict[str, dict[str, float]]] = {
         name: {"task_metrics": {}, "bpb": {}} for name in pinned_by_name
     }
-    selected_families: dict[str, set[str]] = {
-        name: set() for name in pinned_by_name
-    }
+    selected_families: dict[str, set[str]] = {name: set() for name in pinned_by_name}
     sources = []
     for raw_path in paths:
         path = raw_path.expanduser().resolve()
@@ -409,12 +420,98 @@ def _aligned(values: list[str], count: int, name: str) -> list[str | None]:
     return list(values)
 
 
+def _manifest_path(value: Any, where: str, base: Path) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise InputError(f"Expected a non-empty path at {where}")
+    path = Path(value).expanduser()
+    return (base / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+def _series_from_manifest(path: Path) -> tuple[list[dict[str, Any]], list[Path]]:
+    path = path.expanduser().resolve()
+    document = _read_json(path)
+    if document.get("schema_version") != 1:
+        raise InputError(f"Unsupported series manifest schema_version in {path}")
+    raw_series = document.get("series")
+    if not isinstance(raw_series, list) or not raw_series:
+        raise InputError(f"Expected a non-empty series list in {path}")
+    base = path.parent
+    series: list[dict[str, Any]] = []
+    source_dirs: list[Path] = []
+    seen_ids: set[str] = set()
+    for index, raw in enumerate(raw_series):
+        where = f"{path}:series[{index}]"
+        if not isinstance(raw, dict):
+            raise InputError(f"Expected an object at {where}")
+        series_id = raw.get("id")
+        if not isinstance(series_id, str) or not series_id.strip():
+            raise InputError(f"Expected a non-empty id at {where}")
+        if series_id in seen_ids:
+            raise InputError(f"Duplicate series id {series_id!r} in {path}")
+        seen_ids.add(series_id)
+        label = raw.get("label")
+        if not isinstance(label, str) or not label.strip():
+            raise InputError(f"Expected a non-empty label at {where}")
+        role = raw.get("role")
+        if role not in ROLES:
+            raise InputError(f"{where}.role must be one of {ROLES}")
+        style = raw.get("style", {})
+        if not isinstance(style, dict):
+            raise InputError(f"Expected an object at {where}.style")
+        item: dict[str, Any] = {
+            "id": series_id,
+            "label": label,
+            "role": role,
+            "style": {**STYLES[index % len(STYLES)], **style},
+        }
+        if "token_accounting" in raw:
+            item["token_accounting"] = raw["token_accounting"]
+        if "segments" in raw:
+            if "model_dir" in raw:
+                raise InputError(f"{where} cannot define both model_dir and segments")
+            raw_segments = raw["segments"]
+            if not isinstance(raw_segments, list) or not raw_segments:
+                raise InputError(f"{where}.segments must be a non-empty list")
+            segments = []
+            for segment_index, raw_segment in enumerate(raw_segments):
+                segment_where = f"{where}.segments[{segment_index}]"
+                if not isinstance(raw_segment, dict):
+                    raise InputError(f"Expected an object at {segment_where}")
+                segment = dict(raw_segment)
+                model_dir = _manifest_path(
+                    segment.get("model_dir"), f"{segment_where}.model_dir", base
+                )
+                if not model_dir.is_dir():
+                    raise InputError(f"Model directory does not exist: {model_dir}")
+                segment["model_dir"] = str(model_dir)
+                segments.append(segment)
+                source_dirs.append(model_dir)
+            item["segments"] = segments
+            output = raw.get("output_model_dir", segments[-1]["model_dir"])
+            output_dir = _manifest_path(output, f"{where}.output_model_dir", base)
+            if not output_dir.is_dir():
+                raise InputError(f"Output model directory does not exist: {output_dir}")
+            item["output_model_dir"] = str(output_dir)
+        else:
+            model_dir = _manifest_path(raw.get("model_dir"), f"{where}.model_dir", base)
+            if not model_dir.is_dir():
+                raise InputError(f"Model directory does not exist: {model_dir}")
+            item["model_dir"] = str(model_dir)
+            source_dirs.append(model_dir)
+        series.append(item)
+    if sum(item["role"] == "primary" for item in series) != 1:
+        raise InputError("Series manifest must define exactly one primary series")
+    return series, list(dict.fromkeys(source_dirs))
+
+
 def _token_accounting(
     raw_values: list[str | None],
     all_summaries: list[list[tuple[Path, dict[str, Any]]]],
 ) -> list[dict[str, float] | None]:
     accounting: list[dict[str, float] | None] = []
-    for index, (raw, summaries) in enumerate(zip(raw_values, all_summaries)):
+    for index, (raw, summaries) in enumerate(
+        zip(raw_values, all_summaries, strict=True)
+    ):
         if raw is not None and raw.lower() != "auto":
             try:
                 value = float(raw)
@@ -432,7 +529,9 @@ def _token_accounting(
             tokens = checkpoint.get("tokens_seen")
             if tokens is None:
                 manifest = summary.get("checkpoint_manifest")
-                nested = manifest.get("checkpoint") if isinstance(manifest, dict) else None
+                nested = (
+                    manifest.get("checkpoint") if isinstance(manifest, dict) else None
+                )
                 tokens = nested.get("tokens_seen") if isinstance(nested, dict) else None
             if tokens is None:
                 missing.append(str(path))
@@ -454,7 +553,9 @@ def _load_overlays(path: Path | None, benchmark_names: set[str]) -> dict[str, An
     baselines = overlays.get("baselines", [])
     random = overlays.get("random_baselines", {})
     if not isinstance(baselines, list) or not isinstance(random, dict):
-        raise InputError("Overlay baselines must be a list and random_baselines an object")
+        raise InputError(
+            "Overlay baselines must be a list and random_baselines an object"
+        )
     referenced = set(random)
     for index, baseline in enumerate(baselines):
         if not isinstance(baseline, dict):
@@ -483,26 +584,19 @@ def _series_ids(model_dirs: list[Path]) -> list[str]:
     return output
 
 
-def _build_config(
-    *,
-    plot_name: str,
-    x_axis: str,
+def _simple_series(
     model_dirs: list[Path],
     labels: list[str],
     roles: list[str],
     accounting: list[dict[str, float] | None],
-    benchmarks: list[dict[str, Any]],
-    overlays: dict[str, Any],
-    baseline_sources: list[dict[str, Any]],
-    columns: int | None,
-    dpi: int,
-) -> dict[str, Any]:
+) -> list[dict[str, Any]]:
+    ids = _series_ids(model_dirs)
     series = []
     for index, (model_dir, label, role, token_accounting) in enumerate(
-        zip(model_dirs, labels, roles, accounting)
+        zip(model_dirs, labels, roles, accounting, strict=True)
     ):
         item: dict[str, Any] = {
-            "id": _series_ids(model_dirs)[index],
+            "id": ids[index],
             "label": label,
             "role": role,
             "model_dir": str(model_dir),
@@ -511,6 +605,20 @@ def _build_config(
         if token_accounting is not None:
             item["token_accounting"] = token_accounting
         series.append(item)
+    return series
+
+
+def _build_config(
+    *,
+    plot_name: str,
+    x_axis: str,
+    series: list[dict[str, Any]],
+    benchmarks: list[dict[str, Any]],
+    overlays: dict[str, Any],
+    baseline_sources: list[dict[str, Any]],
+    columns: int | None,
+    dpi: int,
+) -> dict[str, Any]:
     figure: dict[str, Any] = {"dpi": dpi}
     if columns is not None:
         figure["columns"] = columns
@@ -530,7 +638,9 @@ def _build_config(
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(DIRECTORY_MODE)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     path.chmod(FILE_MODE)
 
 
@@ -549,7 +659,15 @@ def _default_plot_python() -> Path:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model_dirs", nargs="+", type=Path)
+    parser.add_argument("model_dirs", nargs="*", type=Path)
+    parser.add_argument(
+        "--series-manifest",
+        type=Path,
+        help=(
+            "Version-1 JSON manifest defining logical series and ordered resume "
+            "segments; mutually exclusive with positional model folders"
+        ),
+    )
     parser.add_argument("--label", action="append", default=[])
     parser.add_argument("--role", action="append", choices=ROLES, default=[])
     parser.add_argument(
@@ -596,23 +714,53 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if args.dpi < 1:
         raise InputError("--dpi must be positive")
     harness_repo = _resolve_harness_repo(args.harness_repo)
-    model_dirs = [path.expanduser().resolve() for path in args.model_dirs]
-    for model_dir in model_dirs:
-        if not model_dir.is_dir():
-            raise InputError(f"Model directory does not exist: {model_dir}")
-    labels_raw = _aligned(args.label, len(model_dirs), "--label")
-    labels = [
-        raw if raw is not None else model_dir.name
-        for raw, model_dir in zip(labels_raw, model_dirs)
-    ]
-    roles_raw = _aligned(args.role, len(model_dirs), "--role")
-    roles = [
-        raw if raw is not None else ("primary" if index == 0 else "reference")
-        for index, raw in enumerate(roles_raw)
-    ]
-    if roles.count("primary") != 1:
-        raise InputError("Exactly one model must have role 'primary'")
-    all_summaries = [_summaries(model_dir) for model_dir in model_dirs]
+    axes = ("step", "tokens") if args.x_axis == "both" else (args.x_axis,)
+    if args.series_manifest is not None:
+        if args.model_dirs:
+            raise InputError(
+                "--series-manifest is mutually exclusive with positional model folders"
+            )
+        if args.label or args.role or args.tokens_per_step:
+            raise InputError(
+                "--label, --role, and --tokens-per-step belong in the series "
+                "manifest when --series-manifest is used"
+            )
+        series, source_dirs = _series_from_manifest(args.series_manifest)
+    else:
+        if not args.model_dirs:
+            raise InputError(
+                "Provide at least one model folder or pass --series-manifest"
+            )
+        model_dirs = [path.expanduser().resolve() for path in args.model_dirs]
+        for model_dir in model_dirs:
+            if not model_dir.is_dir():
+                raise InputError(f"Model directory does not exist: {model_dir}")
+        labels_raw = _aligned(args.label, len(model_dirs), "--label")
+        labels = [
+            raw if raw is not None else model_dir.name
+            for raw, model_dir in zip(labels_raw, model_dirs, strict=True)
+        ]
+        roles_raw = _aligned(args.role, len(model_dirs), "--role")
+        roles = [
+            raw if raw is not None else ("primary" if index == 0 else "reference")
+            for index, raw in enumerate(roles_raw)
+        ]
+        if roles.count("primary") != 1:
+            raise InputError("Exactly one model must have role 'primary'")
+        all_summaries_for_accounting = [
+            _summaries(model_dir) for model_dir in model_dirs
+        ]
+        raw_accounting = _aligned(
+            args.tokens_per_step, len(model_dirs), "--tokens-per-step"
+        )
+        accounting = (
+            _token_accounting(raw_accounting, all_summaries_for_accounting)
+            if "tokens" in axes
+            else [None] * len(model_dirs)
+        )
+        series = _simple_series(model_dirs, labels, roles, accounting)
+        source_dirs = model_dirs
+    all_summaries = [_summaries(model_dir) for model_dir in source_dirs]
     benchmarks = discover_benchmarks(
         all_summaries, _suite_order(harness_repo), args.benchmark
     )
@@ -632,15 +780,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         **overlays,
         "baselines": qwen_baselines + overlays["baselines"],
     }
-    axes = ("step", "tokens") if args.x_axis == "both" else (args.x_axis,)
-    raw_accounting = _aligned(
-        args.tokens_per_step, len(model_dirs), "--tokens-per-step"
-    )
-    accounting = (
-        _token_accounting(raw_accounting, all_summaries)
-        if "tokens" in axes
-        else [None] * len(model_dirs)
-    )
     configs = []
     for axis in axes:
         suffix = f"-{axis}" if len(axes) > 1 else ""
@@ -648,10 +787,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             _build_config(
                 plot_name=f"{args.plot_name}{suffix}",
                 x_axis=axis,
-                model_dirs=model_dirs,
-                labels=labels,
-                roles=roles,
-                accounting=accounting if axis == "tokens" else [None] * len(model_dirs),
+                series=series,
                 benchmarks=benchmarks,
                 overlays=overlays,
                 baseline_sources=baseline_sources,
@@ -662,14 +798,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if args.dry_run:
         return {"dry_run": True, "configs": configs}
 
-    primary_index = roles.index("primary")
+    primary = next(item for item in series if item["role"] == "primary")
+    if "output_model_dir" in primary:
+        primary_model_dir = Path(primary["output_model_dir"])
+    elif "model_dir" in primary:
+        primary_model_dir = Path(primary["model_dir"])
+    else:
+        primary_model_dir = Path(primary["segments"][-1]["model_dir"])
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     config_dir = (
-        model_dirs[primary_index]
-        / "evals"
-        / "plot_configs"
-        / args.plot_name
-        / timestamp
+        primary_model_dir / "evals" / "plot_configs" / args.plot_name / timestamp
     )
     config_paths = []
     for config in configs:
@@ -687,8 +825,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         raise InputError(f"Harness Python is not executable: {harness_python}")
     plotter = harness_repo / "scripts/bpb_eval/plot_checkpoint_curves.py"
     plots = []
-    for config, config_path in zip(configs, config_paths):
-        completed = subprocess.run(
+    for config, config_path in zip(configs, config_paths, strict=True):
+        completed = subprocess.run(  # noqa: S603 - fixed checked-in plotter command
             [str(harness_python), str(plotter), str(config_path)],
             cwd=harness_repo,
             check=False,

@@ -1,128 +1,73 @@
 ---
 name: run-checkpoint-evals
-description: Run this repository's pinned lm-eval campaign for user-supplied Hugging Face or Harkathon checkpoints, including every completed checkpoint from explicitly identified W&B runs, on an authorized Ray GPU cluster. Validate and aggregate original task metrics and per-example BPB. Do not use for training or unsandboxed executable-code evaluation.
+description: Plan, run, resume, monitor, plot, and publish this repository's pinned model-local checkpoint evaluations for explicitly identified W&B runs or model folders. Use for Harkathon or Hugging Face checkpoints and intermediate W&B reports; do not use for training, spreadsheet-only legacy results, or unsandboxed executable-code evaluation.
 ---
 
 # Run Checkpoint Evals
 
-Evaluate immutable checkpoints with the campaign in `scripts/bpb_eval`, and
-return release-quality original metrics and per-example byte-normalized NLL
-(BPB). The runtime is this repository's `lm_eval` implementation; OLMES is only
-the source provenance for migrated task definitions and BPB behavior, never the
-evaluation runner. Read `scripts/bpb_eval/README.md` and
+Use the checked-in workflow in `scripts/bpb_eval` and keep the model directory
+as the durable source of truth. Read `scripts/bpb_eval/README.md` and
 `scripts/bpb_eval/suite.json` before launching because they define the current
-tasks, shots, metrics, pins, seeds, and sandbox exclusions.
+tasks, shots, pins, seeds, cache policy, and sandbox exclusions.
 
-Run release campaigns from a clean checkout of this repository's `main` branch.
-Record `git rev-parse HEAD` with the results. Do not switch branches, pull,
-commit, push, or publish merely to satisfy this requirement; those mutations
-still need user authorization.
+## Use code, not improvised analysis
 
-## Authority and scope
+Run evaluation, aggregation, plotting, domain averaging, archiving, and report
+refreshes only through the checked-in scripts named by this skill. Do not write
+an ad hoc Python snippet, notebook, shell parser, or one-off plotting program to
+produce campaign results. If the repository does not support a required
+operation, stop and add a tested script or option through normal code review
+before using it on evaluation data.
 
-- Launch only on cluster capacity the user has authorized. Do not interfere
-  with unrelated Ray jobs or cluster resources.
-- Treat a moving `latest` pointer as discovery only: resolve it once, report and
-  pin the exact complete step, and never chase it during the campaign.
-- Run `non_code` by default. Do not run `python_code`, `multiple`, or `all`
-  unless the user has explicitly requested executable-code metrics and the
-  external sandbox documented in `lm_eval/tasks/CODE_EXECUTION.md` is ready.
-- Do not update a spreadsheet, commit, push, or publish results unless the user
-  also requests that mutation.
+Run release campaigns from a clean checkout and record the exact harness commit.
+Do not switch branches, pull, commit, push, publish, update a spreadsheet, or
+change W&B access merely to satisfy the workflow; those mutations still require
+the user's authorization.
 
-## Select the campaign mode
+## Select the mode
 
-- For one checkpoint or a run's current latest checkpoint, follow the workflow
-  below once.
-- When the user requests every checkpoint from one or more W&B runs, read
-  [references/wandb-checkpoint-campaigns.md](references/wandb-checkpoint-campaigns.md)
-  and apply this workflow independently to every complete, content-pinned
-  checkpoint. A W&B group or workspace URL is discovery context, not permission
-  to evaluate unrelated runs in the group.
+- For checkpoint discovery, cadence selection, or persistent monitoring of
+  exact W&B run IDs, read
+  [references/wandb-checkpoint-campaigns.md](references/wandb-checkpoint-campaigns.md).
+- For Harkathon `.distcp` preparation, read
+  [references/harkathon-checkpoints.md](references/harkathon-checkpoints.md).
+- For model-local attempts, reruns, selection, and storage, read
+  [references/model-local-workflow.md](references/model-local-workflow.md).
+- For resumed-run lineage plots and automatic intermediate W&B refreshes, read
+  [references/intermediate-reports.md](references/intermediate-reports.md).
 
-## Prepare the checkpoint
+## Non-negotiable campaign rules
 
-1. Resolve the supplied checkpoint to an exact canonical path. If it is a
-   symlink, record both the requested path and resolved step.
-2. Classify the format:
-   - A Hugging Face export must contain `config.json`, tokenizer configuration,
-     and one or more `*.safetensors` files.
-   - A Harkathon distributed checkpoint contains `.metadata` and `*.distcp`.
-     Read [references/harkathon-checkpoints.md](references/harkathon-checkpoints.md)
-     and use the bundled preparation script.
-3. Give the checkpoint a stable revision label. Prefer the preparation script's
-   `<step>-<metadata-sha256-prefix>` label. For another local HF export, record a
-   content hash and use a non-empty content-derived label. Use an immutable Hub
-   commit for Hub models.
-4. Keep the exact export path and revision together as one `MODEL_SPEC` JSON
-   object. Use the identical object for launch and aggregation.
+- Launch only on capacity the user authorized and never stop unrelated jobs.
+- Pin a moving `latest` checkpoint once; evaluate canonical complete step paths.
+- Run `non_code` by default. Executable-code phases require an explicit request
+  and the external sandbox documented in `lm_eval/tasks/CODE_EXECUTION.md`.
+- Reuse a selected success only when checkpoint revision, harness commit, suite,
+  benchmark, seeds, and cache policy match. A requested reevaluation creates a
+  timestamped attempt and changes selection only with `--select`.
+- Keep W&B enabled for each attempt unless the user explicitly requests an
+  offline or fail-soft test. Never print or embed credentials.
+- Preserve final scores, manifests, summaries, W&B links, plots, and receipts.
+  Do not retain large generated samples by default and do not apply automatic
+  cleanup.
 
-## Preflight
+## Intermediate outputs are the default
 
-- Confirm the repository and checkpoint/export paths are visible at the same
-  shared paths on the Ray head and workers.
-- Check `ray status` before launch. Account for occupied GPUs and do not kill
-  jobs you did not start.
-- Make GPQA available either through an accepted mounted HF token or the pinned
-  local mirror in `LM_EVAL_GPQA_DATA_DIR`. Never print a token.
-- Use a unique results directory and shard prefix. Never reuse a directory from
-  another checkpoint or seed campaign.
-- Require a clean Git tree for a release run. Result validation intentionally
-  rejects a dirty source tree; commit intended harness changes before spending
-  the full evaluation budget.
-- Run a small smoke slice when the checkpoint format, model architecture, or
-  harness/runtime changed. A previously validated export using the unchanged
-  campaign may proceed directly to the full phase.
+After any checkpoint gains new selected results, run the checked-in
+`refresh_intermediate_outputs.py` workflow. It regenerates immutable step/token
+plot snapshots from all currently available summaries, publishes new W&B
+artifact versions, and updates one editable report in place. It also omits an
+incomplete domain point rather than fabricating an average.
 
-## Launch
+Skip the editable report only when the user explicitly asks for no intermediate
+report, using `--no-intermediate-report`. Use `--no-publish` only for an
+explicitly requested local plot-only refresh. Final publication uses the same
+command and data path as intermediate publication; there is no separate manual
+plotting path.
 
-Run from the shared repository path on the Ray head. For one model, set
-`--workers-per-model` to the number of GPUs the user allocated; each worker uses
-one GPU for throughput.
+## Finish
 
-```bash
-MODEL_SPEC='{"name":"/mnt/shared/models/step_100/eval_hf","revision":"step_100-0123456789abcdef"}'
-RESULTS_DIR=/mnt/shared/results/step-100-non-code-YYYYMMDDTHHMMSSZ
-PREFIX=step-100-non-code-YYYYMMDDTHHMMSSZ
-
-scripts/bpb_eval/run_ray.sh non_code "${RESULTS_DIR}" \
-  --workers-per-model 16 \
-  --model-spec "${MODEL_SPEC}" \
-  --shard-prefix "${PREFIX}"
-```
-
-Do not add cache flags: this campaign disables both model-response and request
-caches. Preserve the default seeds unless the user requests another campaign:
-model/Python `0`, NumPy/Torch/few-shot `1234`.
-
-## Monitor and finish
-
-- Keep the owning launch process attached or otherwise recoverable. Report
-  completed shard counts and scan owned logs for tracebacks, CUDA OOMs, and
-  task failures.
-- Expect most shards to finish before SuperGPQA. Its 26,529-prompt shard can be
-  the long pole; a low early percentage is not itself a failure.
-- Count atomic shard JSONs, not Ray shutdown messages. Some completed vLLM
-  workers may linger after writing valid JSON.
-- Do not interrupt the driver until every expected shard JSON exists and the
-  release exporter below passes. After validation, stop only lingering processes
-  from this launch and confirm the allocated GPUs return to idle.
-
-## Validate and aggregate
-
-Pass the same `MODEL_SPEC` used at launch. Without `--allow-incomplete`, this
-checks exact model/tokenizer revisions, source identity, pinned runtime versions,
-full sample counts, task uniqueness/completeness, and dataset/source revisions
-before writing outputs.
-
-```bash
-python scripts/bpb_eval/merge_results.py \
-  --results-dir "${RESULTS_DIR}" \
-  --output "${RESULTS_DIR}/checkpoint-evals.xlsx" \
-  --model-spec "${MODEL_SPEC}"
-```
-
-Report the exact checkpoint, revision, shards/tasks validated, seeds, cache
-state, original metric and BPB per requested family, output paths, GPU release,
-and any excluded or blocked phase. Clearly state if `latest` advanced after the
-pinned step was selected.
+Validate every selected attempt and summary, confirm expected task/BPB coverage,
+record excluded or failed work, and report exact output, artifact, run, and
+report URLs. Confirm owned GPU work has exited. If a watched training run
+advanced after selection, state which immutable step was actually evaluated.

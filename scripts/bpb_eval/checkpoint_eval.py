@@ -15,9 +15,13 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 try:
@@ -131,8 +135,14 @@ def checkpoint_identity(
 
 def _git_head() -> str | None:
     try:
-        return subprocess.check_output(
-            ["git", "-c", f"safe.directory={ROOT}", "rev-parse", "HEAD"],
+        return subprocess.check_output(  # noqa: S603 - fixed read-only Git command
+            [  # noqa: S607 - Git is intentionally resolved from PATH
+                "git",
+                "-c",
+                f"safe.directory={ROOT}",
+                "rev-parse",
+                "HEAD",
+            ],
             cwd=ROOT,
             text=True,
             stderr=subprocess.DEVNULL,
@@ -213,9 +223,7 @@ def canonical_metric_rows(
     ):
         primary_candidates = family.get("primary_metrics", [])
         primary_metric = (
-            primary_candidates[0]
-            if len(primary_candidates) == 1
-            else original_metric
+            primary_candidates[0] if len(primary_candidates) == 1 else original_metric
         )
         rows.append(
             {
@@ -367,10 +375,8 @@ def run_benchmark(args: argparse.Namespace) -> Path:
         "allow_unsafe": args.allow_unsafe,
         "seeds": seeds,
     }
-    moment = datetime.now(UTC)
-    predicted_attempt_id = (
-        f"{format_timestamp(moment)}-{config_sha256(config)[:12]}"
-    )
+    moment = datetime.now(timezone.utc)
+    predicted_attempt_id = f"{format_timestamp(moment)}-{config_sha256(config)[:12]}"
     identity = EvalAttemptIdentity(
         training_run_id=args.training_run_id,
         training_run_url=args.training_run_url,
@@ -430,7 +436,7 @@ def run_benchmark(args: argparse.Namespace) -> Path:
         )
         driver_log = logs_dir / "ray_driver.log"
         with driver_log.open("w", encoding="utf-8") as log:
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603 - argv only, never a shell
                 command,
                 cwd=ROOT,
                 env=dict(os.environ),
@@ -495,8 +501,11 @@ def run_benchmark(args: argparse.Namespace) -> Path:
                     },
                 )
                 store.build_summary(args.step)
-            except Exception:
-                pass
+            except Exception as cleanup_error:  # noqa: BLE001 - preserve original error
+                print(
+                    f"warning: failed to record evaluation failure: {cleanup_error}",
+                    file=sys.stderr,
+                )
         raise
 
 

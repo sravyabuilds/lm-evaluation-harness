@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "entity": "your-wandb-entity",
+  "project": "evaluation-results",
+  "publication_id": "dolma-resume",
+  "comparison_name": "dolma-resume-with-references",
+  "comparison_artifact_name": "eval-comparison-dolma-resume",
+  "comparison_description": "Checkpoint evaluations for a parent and resumed run with pinned references.",
+  "report_title": "Dolma resumed-run checkpoint evaluations",
+  "reference_csv": "/mnt/shared/code/lm-evaluation-harness/scripts/bpb_eval/qwen35_reference_metrics.csv",
+  "random_baselines": "/mnt/shared/eval-configs/random-baselines.json",
+  "receipt_path": "/mnt/shared/models/dolma-resumed/evals/archive_receipts/dolma-resume.json",
+  "models": [
+    {
+      "label": "Dolma parent",
+      "training_run_id": "parent-run-id",
+      "training_run_url": "https://wandb.ai/entity/training-project/runs/parent-run-id",
+      "artifact_name": "eval-results-parent-run-id",
+      "aliases": ["latest", "intermediate"],
+      "model_dir": "/mnt/shared/models/dolma-parent",
+      "benchmarks": [
+        "basic_skills",
+        "arc_challenge",
+        "arc_easy",
+        "boolq",
+        "csqa",
+        "hellaswag",
+        "piqa",
+        "socialiqa",
+        "winogrande",
+        "mmlu",
+        "mmlu_redux",
+        "mmlu_pro",
+        "gsm8k",
+        "math",
+        "bbh",
+        "bbeh",
+        "gpqa",
+        "supergpqa"
+      ]
+    },
+    {
+      "label": "Dolma resumed",
+      "training_run_id": "resumed-run-id",
+      "training_run_url": "https://wandb.ai/entity/training-project/runs/resumed-run-id",
+      "artifact_name": "eval-results-resumed-run-id",
+      "aliases": ["latest", "intermediate"],
+      "model_dir": "/mnt/shared/models/dolma-resumed",
+      "benchmarks": [
+        "basic_skills",
+        "arc_challenge",
+        "arc_easy",
+        "boolq",
+        "csqa",
+        "hellaswag",
+        "piqa",
+        "socialiqa",
+        "winogrande",
+        "mmlu",
+        "mmlu_redux",
+        "mmlu_pro",
+        "gsm8k",
+        "math",
+        "bbh",
+        "bbeh",
+        "gpqa",
+        "supergpqa"
+      ]
+    }
+  ],
+  "refresh": {
+    "series_manifest": "/mnt/shared/eval-configs/dolma-resume-series.json",
+    "plot_name": "dolma-resume-with-references",
+    "title_prefix": "Dolma resumed run",
+    "x_axis": "both",
+    "baseline_summaries": [
+      "/mnt/shared/code/lm-evaluation-harness/scripts/bpb_eval/qwen35_reference_metrics.csv"
+    ],
+    "overlays": "/mnt/shared/eval-configs/random-baselines.json",
+    "domains": "/mnt/shared/code/lm-evaluation-harness/scripts/bpb_eval/domain_averages.json"
+  }
+}
