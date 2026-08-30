@@ -38,6 +38,7 @@ CSV_FIELDS = (
     "value",
     "members",
     "missing_members",
+    "source_summaries",
 )
 
 
@@ -226,11 +227,17 @@ def aggregate_rows(
                         f"{key}/{row['benchmark']}"
                     )
                 bucket["values"][row["benchmark"]] = value
-            if row["source_summary"]:
-                bucket["source_summaries"].add(row["source_summary"])
-                bucket["source_by_benchmark"].setdefault(
-                    row["benchmark"], row["source_summary"]
-                )
+            row_sources = {
+                value
+                for value in (row.get("source_summaries") or "").split(";")
+                if value
+            }
+            if not row_sources and row["source_summary"]:
+                row_sources.add(row["source_summary"])
+            bucket["source_summaries"].update(row_sources)
+            bucket["source_by_benchmark"].setdefault(row["benchmark"], set()).update(
+                row_sources
+            )
 
     leaf_cache: dict[tuple[Path, str, str], dict[str, float] | None] = {}
     results: list[dict[str, Any]] = []
@@ -239,27 +246,44 @@ def aggregate_rows(
             missing: list[str]
             if domain["source"] == "basic_skills_leaf_metrics":
                 if bucket["point_kind"] == "series":
-                    source_summary = bucket["source_by_benchmark"].get("basic_skills")
-                    if source_summary is None:
+                    source_summaries = bucket["source_by_benchmark"].get("basic_skills")
+                    if not source_summaries:
                         if require_complete:
                             raise DomainPlotError(
                                 f"{plot_data}: cannot resolve a basic_skills summary for "
                                 f"{bucket['series_id']} at x={bucket['x_value']}"
                             )
                         continue
-                    summary_path = Path(source_summary).resolve()
-                    cache_key = (summary_path, bucket["plot_kind"], domain["id"])
-                    if cache_key not in leaf_cache:
-                        leaf_cache[cache_key] = _basic_skills_leaf_values(
-                            summary_path, domain, bucket["plot_kind"]
-                        )
-                    leaf_values = leaf_cache[cache_key]
-                    if leaf_values is None:
-                        if require_complete:
-                            raise DomainPlotError(
-                                f"{summary_path}: incomplete basic_skills leaf metrics"
+                    observed_leaf_values: list[tuple[Path, dict[str, float]]] = []
+                    for source_summary in sorted(source_summaries):
+                        summary_path = Path(source_summary).resolve()
+                        cache_key = (summary_path, bucket["plot_kind"], domain["id"])
+                        if cache_key not in leaf_cache:
+                            leaf_cache[cache_key] = _basic_skills_leaf_values(
+                                summary_path, domain, bucket["plot_kind"]
                             )
+                        leaf_values = leaf_cache[cache_key]
+                        if leaf_values is None:
+                            if require_complete:
+                                raise DomainPlotError(
+                                    f"{summary_path}: incomplete basic_skills leaf metrics"
+                                )
+                            observed_leaf_values = []
+                            break
+                        observed_leaf_values.append((summary_path, leaf_values))
+                    if not observed_leaf_values:
                         continue
+                    leaf_values = observed_leaf_values[0][1]
+                    conflicts = [
+                        str(summary_path)
+                        for summary_path, candidate in observed_leaf_values[1:]
+                        if candidate != leaf_values
+                    ]
+                    if conflicts:
+                        raise DomainPlotError(
+                            "Conflicting basic_skills leaf metrics at a lineage seam: "
+                            f"{observed_leaf_values[0][0]}, {conflicts}"
+                        )
                     present = [leaf_values[member] for member in domain["members"]]
                     missing = []
                 else:
@@ -282,7 +306,7 @@ def aggregate_rows(
                     )
                     if member not in bucket["values"]
                 ]
-            if bucket["point_kind"] == "series" and missing:
+            if missing:
                 if require_complete:
                     raise DomainPlotError(
                         f"{plot_data}: {bucket['series_id']} at x={bucket['x_value']} "
@@ -312,6 +336,7 @@ def aggregate_rows(
                     "value": fmean(present),
                     "members": domain["display_members"],
                     "missing_members": missing,
+                    "source_summaries": sorted(bucket["source_summaries"]),
                 }
             )
     order = {domain["id"]: index for index, domain in enumerate(domains)}
@@ -339,6 +364,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
                     **{field: row.get(field, "") for field in CSV_FIELDS},
                     "members": ";".join(row["members"]),
                     "missing_members": ";".join(row["missing_members"]),
+                    "source_summaries": ";".join(row["source_summaries"]),
                 }
             )
 
@@ -527,9 +553,9 @@ def generate_domain_plots(
             "bpb": "mean of the configured *_rc BPB task rows",
         },
         "partial_policy": (
-            "incomplete model-domain points are omitted"
+            "incomplete series and baseline domain points are omitted"
             if not require_complete
-            else "every model-domain point is required"
+            else "every series and baseline domain point is required"
         ),
         "sources": source_hashes,
         "outputs": {

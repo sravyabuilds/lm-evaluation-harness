@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import subprocess
@@ -45,6 +46,14 @@ def _read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise RefreshError(f"Expected a JSON object in {path}")
     return value
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _atomic_json(path: Path, value: dict[str, Any]) -> None:
@@ -240,7 +249,10 @@ def _selected_attempt_manifest(
 
 
 def _snapshot_model(
-    raw_model: dict[str, Any], config_path: Path
+    raw_model: dict[str, Any],
+    config_path: Path,
+    *,
+    domain_config_sha256: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     model = copy.deepcopy(raw_model)
     model_dir = _path(model.get("model_dir"), "model.model_dir", config_path.parent)
@@ -256,6 +268,7 @@ def _snapshot_model(
         )
     steps: list[int] = []
     revisions: dict[str, str] = {}
+    summary_hashes: dict[str, str] = {}
     commits: set[str] = set()
     incomplete: dict[int, list[str]] = {}
     for summary_path in sorted(
@@ -314,6 +327,7 @@ def _snapshot_model(
             )
         steps.append(step)
         revisions[str(step)] = observed_revisions.pop()
+        summary_hashes[str(step)] = _sha256(summary_path)
         commits.update(observed_commits)
     if not steps:
         raise RefreshError(
@@ -332,11 +346,13 @@ def _snapshot_model(
         "revisions": model["revisions"],
         "benchmarks": benchmarks,
         "harness_commit": model["harness_commit"],
+        "eval_summary_sha256": summary_hashes,
     }
+    if domain_config_sha256 is not None:
+        published_snapshot["domain_config_sha256"] = domain_config_sha256
     if model.get("published_snapshot") != published_snapshot:
         model.pop("published_artifact", None)
     model["published_snapshot"] = published_snapshot
-    model.pop("domain_metrics", None)
     return model, {
         "training_run_id": model["training_run_id"],
         "complete_steps": sorted(steps),
@@ -358,8 +374,31 @@ def _resolved_archive_config(
     resolved.pop("refresh", None)
     models = []
     coverage = []
+    domain_output = domain_outputs.get("step") or next(iter(domain_outputs.values()))
+    domain_manifest_path = domain_output / "domain_manifest.json"
+    domain_manifest = _read_json(domain_manifest_path)
+    source_hashes = domain_manifest.get("sources")
+    domain_config_sha256 = (
+        source_hashes.get("domain_averages.json")
+        if isinstance(source_hashes, dict)
+        else None
+    )
+    if not isinstance(domain_config_sha256, str) or not domain_config_sha256:
+        raise RefreshError(
+            f"Domain manifest lacks sources/domain_averages.json: "
+            f"{domain_manifest_path}"
+        )
+    domain_metrics = {
+        "csv": str(domain_output / "domain_metrics.csv"),
+        "manifest": str(domain_manifest_path),
+    }
     for raw_model in config["models"]:
-        model, model_coverage = _snapshot_model(raw_model, config_path)
+        model, model_coverage = _snapshot_model(
+            raw_model,
+            config_path,
+            domain_config_sha256=domain_config_sha256,
+        )
+        model["domain_metrics"] = domain_metrics
         models.append(model)
         coverage.append(model_coverage)
     resolved["models"] = models

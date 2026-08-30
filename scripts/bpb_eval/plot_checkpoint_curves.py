@@ -49,6 +49,7 @@ CSV_FIELDS = (
     "value",
     "higher_is_better",
     "source_summary",
+    "source_summaries",
     "source_segment",
     "source_step",
     "selected_attempt",
@@ -602,8 +603,27 @@ def _merge_lineage_point(
                 f"Lineage series {series_id!r} has conflicting {key} values at "
                 f"x={incoming['x_value']}: {previous['value']} vs {row['value']}"
             )
-        if row["value"] is not None or previous["value"] is None:
-            merged_rows[key] = row
+        previous_sources = {
+            value
+            for value in previous.get(
+                "source_summaries", previous.get("source_summary", "")
+            ).split(";")
+            if value
+        }
+        incoming_sources = {
+            value
+            for value in row.get(
+                "source_summaries", row.get("source_summary", "")
+            ).split(";")
+            if value
+        }
+        selected = (
+            row if row["value"] is not None or previous["value"] is None else previous
+        )
+        merged_rows[key] = {
+            **selected,
+            "source_summaries": ";".join(sorted(previous_sources | incoming_sources)),
+        }
     return {
         **incoming,
         "checkpoint_identity": incoming_identity or existing_identity,
@@ -617,6 +637,8 @@ def _summary_rows_for_series(
     points: dict[int, dict[str, Any]] = {}
     inputs: list[dict[str, Any]] = []
     for segment_index, segment in enumerate(series["segments"]):
+        earlier_coordinates = set(points)
+        segment_coordinates: list[int] = []
         evals_dir = Path(segment["model_dir"]) / "evals"
         summaries = sorted(evals_dir.glob("checkpoint_*/eval_summary.json"))
         if not summaries:
@@ -652,6 +674,7 @@ def _summary_rows_for_series(
             )
             x_value = step if config["x_axis"] == "step" else tokens
             assert x_value is not None
+            segment_coordinates.append(x_value)
             evaluations = summary.get("evaluations", [])
             if not isinstance(evaluations, list):
                 raise TypeError(f"Expected an evaluations list in {path}")
@@ -721,6 +744,7 @@ def _summary_rows_for_series(
                             "value": value,
                             "higher_is_better": higher,
                             "source_summary": resolved_path,
+                            "source_summaries": resolved_path,
                             "source_segment": segment["id"],
                             "source_step": source_step,
                             "selected_attempt": (
@@ -743,6 +767,20 @@ def _summary_rows_for_series(
                 )
             else:
                 points[x_value] = point
+        if earlier_coordinates and segment_coordinates:
+            previous_max = max(earlier_coordinates)
+            retrograde = sorted(
+                coordinate
+                for coordinate in segment_coordinates
+                if coordinate < previous_max and coordinate not in earlier_coordinates
+            )
+            if retrograde:
+                raise ValueError(
+                    f"Lineage segment {segment['id']!r} introduces coordinates before "
+                    f"the preceding segment ends at {previous_max}: {retrograde[:5]}. "
+                    "Derive step_offset/token_offset from training metadata and verify "
+                    "the resume seam."
+                )
     rows = [row for x_value in sorted(points) for row in points[x_value]["rows"]]
     return rows, inputs
 

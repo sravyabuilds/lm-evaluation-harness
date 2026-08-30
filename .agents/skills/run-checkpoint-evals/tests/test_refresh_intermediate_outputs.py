@@ -19,6 +19,7 @@ def write_selected_summary(
     *,
     benchmarks: tuple[str, ...] = ("hellaswag",),
     incomplete: tuple[str, ...] = (),
+    task_value: float = 0.5,
 ) -> None:
     evaluations = []
     for benchmark in benchmarks:
@@ -37,7 +38,7 @@ def write_selected_summary(
                             "task": benchmark,
                             "metric": "acc_norm",
                             "filter": "none",
-                            "value": 0.5,
+                            "value": task_value,
                         },
                         {
                             "scope": "benchmark",
@@ -115,6 +116,9 @@ class RefreshIntermediateOutputsTests(unittest.TestCase):
             self.assertEqual(model["steps"], [40_000])
             self.assertEqual(model["revisions"], {"40000": "revision-40000"})
             self.assertEqual(model["harness_commit"], "commit-123")
+            self.assertEqual(
+                set(model["published_snapshot"]["eval_summary_sha256"]), {"40000"}
+            )
             self.assertEqual(coverage["incomplete_steps"], {"80000": ["hellaswag"]})
 
             published = {
@@ -136,6 +140,74 @@ class RefreshIntermediateOutputsTests(unittest.TestCase):
             self.assertEqual(
                 reused["published_artifact"]["ref"],
                 "entity/project/eval-results-run-id:v1",
+            )
+
+            write_selected_summary(model_dir, 40_000, task_value=0.6)
+            changed, _ = MODULE._snapshot_model(published, config_path)
+            self.assertNotIn("published_artifact", changed)
+            self.assertNotEqual(
+                changed["published_snapshot"]["eval_summary_sha256"],
+                model["published_snapshot"]["eval_summary_sha256"],
+            )
+
+    def test_resolved_config_wires_domain_metrics_into_each_model(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model_dir = root / "model"
+            model_dir.mkdir()
+            write_selected_summary(model_dir, 40_000)
+            config_path = root / "config.json"
+            reference = root / "reference.csv"
+            overlays = root / "overlays.json"
+            receipt = root / "receipt.json"
+            for path in (reference, overlays):
+                path.write_text("placeholder\n", encoding="utf-8")
+            domain_output = root / "domain-output"
+            domain_output.mkdir()
+            (domain_output / "domain_metrics.csv").write_text(
+                "header\n", encoding="utf-8"
+            )
+            (domain_output / "domain_manifest.json").write_text(
+                json.dumps({"sources": {"domain_averages.json": "domain-config-hash"}}),
+                encoding="utf-8",
+            )
+            config = {
+                "comparison_name": "comparison",
+                "reference_csv": str(reference),
+                "random_baselines": str(overlays),
+                "receipt_path": str(receipt),
+                "models": [
+                    {
+                        "label": "Model",
+                        "training_run_id": "run-id",
+                        "training_run_url": "https://wandb.invalid/run-id",
+                        "artifact_name": "eval-results-run-id",
+                        "aliases": ["latest"],
+                        "model_dir": str(model_dir),
+                        "benchmarks": ["hellaswag"],
+                    }
+                ],
+            }
+
+            resolved, _ = MODULE._resolved_archive_config(
+                config,
+                config_path,
+                [{"x_axis": "step", "output_dir": str(root / "plots")}],
+                {"step": domain_output},
+                "timestamp",
+            )
+
+            model = resolved["models"][0]
+            self.assertEqual(
+                model["domain_metrics"],
+                {
+                    "csv": str(domain_output / "domain_metrics.csv"),
+                    "manifest": str(domain_output / "domain_manifest.json"),
+                },
+            )
+            self.assertEqual(
+                model["published_snapshot"]["domain_config_sha256"],
+                "domain-config-hash",
             )
 
     def test_dry_run_builds_lineage_plot_plan_without_publishing(self) -> None:

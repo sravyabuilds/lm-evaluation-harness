@@ -266,6 +266,9 @@ def model_domain_rows(
     checkpoint_tokens = {
         entry["step"]: entry["tokens_seen"] for entry in validated["summaries"]
     }
+    summaries_by_path = {
+        str(entry["json"].resolve()): entry for entry in validated["summaries"]
+    }
     rows: list[dict[str, Any]] = []
     observed: set[tuple[int, str, str]] = set()
     with files["domain_metrics.csv"].open(newline="", encoding="utf-8") as handle:
@@ -287,13 +290,34 @@ def model_domain_rows(
             )
         for line_number, row in enumerate(reader, start=2):
             plot_series_label = model.get("plot_series_label", model["label"])
-            if (
-                row["point_kind"] != "series"
-                or row["series_label"] != plot_series_label
-            ):
+            if row["point_kind"] != "series":
                 continue
-            step = int(row["step"])
-            tokens = int(row["tokens"])
+            source_summaries = {
+                str(Path(value).resolve())
+                for value in (row.get("source_summaries") or "").split(";")
+                if value
+            }
+            matched_summaries = [
+                summaries_by_path[path]
+                for path in sorted(source_summaries & summaries_by_path.keys())
+            ]
+            if source_summaries:
+                if not matched_summaries:
+                    continue
+                coordinates = {
+                    (entry["step"], entry["tokens_seen"]) for entry in matched_summaries
+                }
+                if len(coordinates) != 1:
+                    raise ValueError(
+                        f"{files['domain_metrics.csv']}:{line_number}: domain row "
+                        "maps to multiple checkpoints in one model"
+                    )
+                step, tokens = coordinates.pop()
+            else:
+                if row["series_label"] != plot_series_label:
+                    continue
+                step = int(row["step"])
+                tokens = int(row["tokens"])
             plot_kind = row["plot_kind"]
             domain = row["domain"]
             if step not in checkpoint_tokens:

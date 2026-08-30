@@ -44,8 +44,10 @@ belongs in the lineage.
 
 Offsets are added to the source summary values. Prefer exact `tokens_seen` plus
 `token_offset`; use segment-level `token_accounting` only when summaries do not
-contain exact counts. The renderer records source segment, source step, summary
-path, and SHA-256 for every plotted point.
+contain exact counts. Derive offsets from recorded trainer resume metadata, not
+from visual curve alignment. The renderer records source segment, source step,
+summary path, and SHA-256 for every plotted point and rejects coordinates that
+move backward behind the preceding segment.
 
 If two segments map to the same x coordinate, the renderer merges them only
 when checkpoint identities and overlapping metrics agree. It fails on a
@@ -94,7 +96,8 @@ preserve its research-notes section.
 The refresh also records each result artifact and the exact published checkpoint
 snapshot in the source config. A later refresh reuses an unchanged model artifact
 and creates a new version only for a model whose complete steps, revisions,
-benchmarks, or harness commit changed.
+benchmarks, harness commit, selected eval-summary contents, or domain definition
+changed.
 
 Intermediate plots use all currently selected benchmark results. A domain point
 appears only after every configured member for that domain is available. Result

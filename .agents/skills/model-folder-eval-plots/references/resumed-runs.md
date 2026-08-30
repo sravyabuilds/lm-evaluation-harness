@@ -40,6 +40,10 @@ may be ordinary single-folder entries or ordered segment lists.
 
 `step_offset` and `token_offset` default to zero. They are added to the source
 summary values and are intended for trainers that reset counters at resume.
+Derive them from the trainer's recorded resume checkpoint and token accounting;
+never estimate them from the shape of an evaluation curve. The renderer rejects
+new coordinates that move backward behind an earlier segment, but it cannot
+detect every plausible-looking gap caused by an incorrect positive offset.
 `min_step` and `max_step` filter a segment before offsets are applied.
 
 Use exact summary token counts whenever available. A segment can define its own
@@ -55,6 +59,10 @@ At a duplicated x coordinate, the later segment fills missing selected metrics
 from the earlier segment. The checkpoint identity and every metric present in
 both must agree. A conflicting resume seam fails instead of choosing one run.
 
-The resolved plot CSV records `source_segment`, `source_step`, and
-`source_summary`. The plot manifest hashes every source summary, including both
-copies of a validated resume seam.
+The resolved plot CSV records `source_segment`, `source_step`, `source_summary`,
+and the full `source_summaries` provenance at a merged seam. The plot manifest
+hashes every source summary, including both copies of a validated resume seam.
+
+When practical, evaluate the checkpoint on both sides of the resume seam. That
+gives the renderer an overlapping identity and metric point to validate before
+it joins the segments.

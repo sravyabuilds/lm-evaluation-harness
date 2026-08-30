@@ -249,14 +249,14 @@ def test_lineage_segments_stitch_parent_and_resumed_run(tmp_path):
     parent = tmp_path / "parent"
     resumed = tmp_path / "resumed"
     _write_summary(parent, 20, task_value=0.45, tokens_seen=2_000)
-    _write_summary(
+    parent_seam = _write_summary(
         parent,
         40,
         task_value=0.50,
         tokens_seen=4_000,
         checkpoint_identity="same-resume-checkpoint",
     )
-    _write_summary(
+    resumed_seam = _write_summary(
         resumed,
         0,
         task_value=0.50,
@@ -312,6 +312,11 @@ def test_lineage_segments_stitch_parent_and_resumed_run(tmp_path):
     ]
     assert len(inputs) == 4
     assert {item["segment_id"] for item in inputs} == {"parent", "resumed"}
+    seam_row = next(row for row in task_rows if row["step"] == 40)
+    assert set(seam_row["source_summaries"].split(";")) == {
+        str(parent_seam.resolve()),
+        str(resumed_seam.resolve()),
+    }
 
 
 def test_lineage_overlap_rejects_different_checkpoint_revisions(tmp_path):
@@ -350,6 +355,42 @@ def test_lineage_overlap_rejects_different_checkpoint_revisions(tmp_path):
     config_path.write_text(json.dumps(config), encoding="utf-8")
 
     with pytest.raises(ValueError, match="different checkpoint revisions"):
+        build_plot_data(load_plot_config(config_path))
+
+
+def test_lineage_rejects_unoffset_coordinates_behind_parent(tmp_path):
+    parent = tmp_path / "parent"
+    resumed = tmp_path / "resumed"
+    _write_summary(parent, 100)
+    _write_summary(resumed, 0)
+    _write_summary(resumed, 20)
+    config = {
+        "schema_version": 1,
+        "plot_name": "retrograde-lineage",
+        "x_axis": "step",
+        "series": [
+            {
+                "id": "training-lineage",
+                "label": "Parent + resumed",
+                "role": "primary",
+                "segments": [
+                    {"id": "parent", "model_dir": str(parent)},
+                    {"id": "resumed", "model_dir": str(resumed)},
+                ],
+            }
+        ],
+        "benchmarks": [
+            {
+                "id": "hellaswag",
+                "label": "HellaSwag",
+                "task_metric": {"metric": "acc_norm", "filter": "none"},
+            }
+        ],
+    }
+    config_path = tmp_path / "retrograde-lineage.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="introduces coordinates before"):
         build_plot_data(load_plot_config(config_path))
 
 
