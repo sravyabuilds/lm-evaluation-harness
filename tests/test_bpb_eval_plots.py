@@ -21,6 +21,7 @@ def _write_summary(
     bpb_value: float = 1.5,
     tokens_seen: int | None = None,
     aggregate: bool = True,
+    checkpoint_identity: str | None = None,
 ) -> Path:
     checkpoint = {"step": step, "name": f"checkpoint_{step}"}
     if tokens_seen is not None:
@@ -93,6 +94,11 @@ def _write_summary(
             }
         ],
     }
+    if checkpoint_identity is not None:
+        summary["checkpoint_manifest"] = {
+            "schema_version": 1,
+            "checkpoint": {"metadata_sha256": checkpoint_identity},
+        }
     path = model_dir / "evals" / f"checkpoint_{step}" / "eval_summary.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(summary), encoding="utf-8")
@@ -237,3 +243,151 @@ def test_matplotlib_renderer_writes_both_combined_figures_when_available(tmp_pat
     for name in ("all_task_metrics.png", "all_bpb.png"):
         contents = (output / name).read_bytes()
         assert contents.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_lineage_segments_stitch_parent_and_resumed_run(tmp_path):
+    parent = tmp_path / "parent"
+    resumed = tmp_path / "resumed"
+    _write_summary(parent, 20, task_value=0.45, tokens_seen=2_000)
+    _write_summary(
+        parent,
+        40,
+        task_value=0.50,
+        tokens_seen=4_000,
+        checkpoint_identity="same-resume-checkpoint",
+    )
+    _write_summary(
+        resumed,
+        0,
+        task_value=0.50,
+        tokens_seen=0,
+        checkpoint_identity="same-resume-checkpoint",
+    )
+    _write_summary(resumed, 20, task_value=0.55, tokens_seen=2_000)
+    config = {
+        "schema_version": 1,
+        "plot_name": "resumed-lineage",
+        "x_axis": "tokens",
+        "series": [
+            {
+                "id": "training-lineage",
+                "label": "Parent + resumed",
+                "role": "primary",
+                "segments": [
+                    {"id": "parent", "model_dir": str(parent)},
+                    {
+                        "id": "resumed",
+                        "model_dir": str(resumed),
+                        "step_offset": 40,
+                        "token_offset": 4_000,
+                    },
+                ],
+            }
+        ],
+        "benchmarks": [
+            {
+                "id": "hellaswag",
+                "label": "HellaSwag",
+                "task_metric": {"metric": "acc_norm", "filter": "none"},
+            }
+        ],
+    }
+    config_path = tmp_path / "lineage.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    rows, inputs = build_plot_data(load_plot_config(config_path))
+
+    task_rows = [
+        row
+        for row in rows
+        if row["plot_kind"] == "task_metrics" and row["point_kind"] == "series"
+    ]
+    assert [
+        (row["step"], row["tokens"], row["value"], row["source_segment"])
+        for row in task_rows
+    ] == [
+        (20, 2_000, 0.45, "parent"),
+        (40, 4_000, 0.50, "resumed"),
+        (60, 6_000, 0.55, "resumed"),
+    ]
+    assert len(inputs) == 4
+    assert {item["segment_id"] for item in inputs} == {"parent", "resumed"}
+
+
+def test_lineage_overlap_rejects_different_checkpoint_revisions(tmp_path):
+    parent = tmp_path / "parent"
+    resumed = tmp_path / "resumed"
+    _write_summary(parent, 40, checkpoint_identity="parent-revision")
+    _write_summary(resumed, 0, checkpoint_identity="different-revision")
+    config = {
+        "schema_version": 1,
+        "plot_name": "bad-lineage",
+        "x_axis": "step",
+        "series": [
+            {
+                "id": "training-lineage",
+                "label": "Parent + resumed",
+                "role": "primary",
+                "segments": [
+                    {"id": "parent", "model_dir": str(parent)},
+                    {
+                        "id": "resumed",
+                        "model_dir": str(resumed),
+                        "step_offset": 40,
+                    },
+                ],
+            }
+        ],
+        "benchmarks": [
+            {
+                "id": "hellaswag",
+                "label": "HellaSwag",
+                "task_metric": {"metric": "acc_norm", "filter": "none"},
+            }
+        ],
+    }
+    config_path = tmp_path / "bad-lineage.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="different checkpoint revisions"):
+        build_plot_data(load_plot_config(config_path))
+
+
+def test_lineage_plot_snapshot_is_written_below_newest_segment(tmp_path):
+    parent = tmp_path / "parent"
+    resumed = tmp_path / "resumed"
+    _write_summary(parent, 20)
+    _write_summary(resumed, 40)
+    config = {
+        "schema_version": 1,
+        "plot_name": "lineage-output",
+        "x_axis": "step",
+        "series": [
+            {
+                "id": "lineage",
+                "label": "Parent + resumed",
+                "role": "primary",
+                "segments": [
+                    {"id": "parent", "model_dir": str(parent)},
+                    {"id": "resumed", "model_dir": str(resumed)},
+                ],
+            }
+        ],
+        "benchmarks": [
+            {
+                "id": "hellaswag",
+                "label": "HellaSwag",
+                "task_metric": {"metric": "acc_norm", "filter": "none"},
+            }
+        ],
+    }
+    config_path = tmp_path / "lineage-output.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    def fake_renderer(rows, _config, plot_kind, output_path):
+        assert rows
+        output_path.write_bytes(f"fake-{plot_kind}".encode())
+
+    output = generate_plots(config_path, renderer=fake_renderer)
+
+    assert output.parent == resumed / "evals" / "plots" / "lineage-output"

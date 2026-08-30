@@ -214,3 +214,39 @@ data, the resolved config, and a hashed manifest beneath
 `<primary-model>/evals/plots/<plot-name>/<timestamp>-<config-hash>/`. Series may
 end at different checkpoints. Ambiguous leaf metrics fail closed instead of
 being silently treated as benchmark aggregates.
+
+A series can also define ordered `segments` instead of one `model_dir`. This
+stitches a parent and resumed training run into one logical curve while retaining
+the source model folder and source step for every point. Segment-level
+`step_offset`, `token_offset`, `min_step`, `max_step`, and token accounting
+support trainers that restart counters or change batch size at resume. A
+duplicate seam is merged only when the checkpoint identity and overlapping
+metrics agree.
+
+`plot_domain_averages.py` consumes a generated `plot_data.csv` and resolved plot
+config. The default `domain_averages.json` defines Common Sense, Science,
+Knowledge, Math, Code / Reasoning, and OLMES Basic Skills. It writes separate
+task-metric and BPB figures plus a long-form domain CSV and manifest; it never
+computes a cross-domain overall value. In an intermediate snapshot, incomplete
+domain points are omitted unless `--require-complete` is requested.
+
+## Intermediate W&B refreshes
+
+`.agents/skills/run-checkpoint-evals/scripts/refresh_intermediate_outputs.py`
+is the supported end-to-end refresh command. Its version-1 archive config names
+the model artifacts, comparison, baselines, optional resumed-run series
+manifest, and stable report. A dry run resolves the plot plan without mutation:
+
+```bash
+python .agents/skills/run-checkpoint-evals/scripts/refresh_intermediate_outputs.py \
+  --config /mnt/shared/eval-configs/campaign-refresh.json \
+  --dry-run \
+  --publish-python "${WANDB_EVAL_PUBLISH_PYTHON}"
+```
+
+Without `--dry-run`, it invokes only checked-in plotting, domain, and W&B
+publishing programs. It creates immutable plot snapshots, archives every fully
+complete checkpoint, publishes new result and comparison artifact versions,
+and creates or updates one editable report. Intermediate reports are enabled by
+default; `--no-intermediate-report` publishes artifacts without changing a
+report, and `--no-publish` produces only local plots and receipts.

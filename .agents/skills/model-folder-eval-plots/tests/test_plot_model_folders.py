@@ -1,5 +1,5 @@
-import importlib.util
 import csv
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -136,7 +136,9 @@ class PlotModelFoldersTests(unittest.TestCase):
             result = MODULE.run(args)
 
             self.assertTrue(result["dry_run"])
-            self.assertEqual([item["x_axis"] for item in result["configs"]], ["step", "tokens"])
+            self.assertEqual(
+                [item["x_axis"] for item in result["configs"]], ["step", "tokens"]
+            )
             benchmark = result["configs"][0]["benchmarks"][0]
             self.assertEqual(benchmark["task_metric"]["metric"], "acc_norm")
             self.assertEqual(benchmark["bpb_metric"]["metric"], "bpb")
@@ -170,7 +172,9 @@ class PlotModelFoldersTests(unittest.TestCase):
             )
             result = MODULE.run(args)
             token_series = result["configs"][1]["series"][0]
-            self.assertEqual(token_series["token_accounting"], {"tokens_per_step": 262144.0})
+            self.assertEqual(
+                token_series["token_accounting"], {"tokens_per_step": 262144.0}
+            )
 
     def test_config_only_writes_below_primary_evals(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -196,7 +200,9 @@ class PlotModelFoldersTests(unittest.TestCase):
             config_path = Path(result["configs"][0])
             self.assertTrue(config_path.is_file())
             self.assertEqual(config_path.name, "step.json")
-            self.assertIn(model / "evals" / "plot_configs" / "test-curves", config_path.parents)
+            self.assertIn(
+                model / "evals" / "plot_configs" / "test-curves", config_path.parents
+            )
 
     def test_baseline_summaries_use_pinned_suite_models_and_record_hash(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -229,6 +235,105 @@ class PlotModelFoldersTests(unittest.TestCase):
             )
             self.assertEqual(config["baseline_sources"][0]["path"], str(baseline))
             self.assertEqual(len(config["baseline_sources"][0]["sha256"]), 64)
+
+    def test_series_manifest_preserves_resume_segments(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            harness = write_harness(root / "harness")
+            parent = root / "parent"
+            resumed = root / "resumed"
+            reference = root / "reference"
+            write_summary(parent, 40_000, 10_000_000)
+            write_summary(resumed, 0, 0)
+            write_summary(reference, 40_000, 10_000_000)
+            manifest = root / "lineage.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "series": [
+                            {
+                                "id": "resumed-lineage",
+                                "label": "Parent + resumed",
+                                "role": "primary",
+                                "segments": [
+                                    {"id": "parent", "model_dir": str(parent)},
+                                    {
+                                        "id": "resumed",
+                                        "model_dir": str(resumed),
+                                        "step_offset": 40_000,
+                                        "token_offset": 10_000_000,
+                                    },
+                                ],
+                            },
+                            {
+                                "id": "reference",
+                                "label": "Reference",
+                                "role": "reference",
+                                "model_dir": str(reference),
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            args = MODULE.parse_args(
+                [
+                    "--series-manifest",
+                    str(manifest),
+                    "--harness-repo",
+                    str(harness),
+                    "--dry-run",
+                ]
+            )
+
+            result = MODULE.run(args)
+
+            primary = result["configs"][0]["series"][0]
+            self.assertEqual(primary["id"], "resumed-lineage")
+            self.assertEqual(
+                [segment["id"] for segment in primary["segments"]],
+                ["parent", "resumed"],
+            )
+            self.assertEqual(primary["segments"][1]["step_offset"], 40_000)
+            self.assertEqual(primary["segments"][1]["token_offset"], 10_000_000)
+
+    def test_series_manifest_rejects_positional_model_folders(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            harness = write_harness(root / "harness")
+            model = root / "model"
+            write_summary(model, 20_000, 5_000_000)
+            manifest = root / "lineage.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "series": [
+                            {
+                                "id": "model",
+                                "label": "Model",
+                                "role": "primary",
+                                "model_dir": str(model),
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            args = MODULE.parse_args(
+                [
+                    str(model),
+                    "--series-manifest",
+                    str(manifest),
+                    "--harness-repo",
+                    str(harness),
+                    "--dry-run",
+                ]
+            )
+
+            with self.assertRaisesRegex(MODULE.InputError, "mutually exclusive"):
+                MODULE.run(args)
 
 
 if __name__ == "__main__":

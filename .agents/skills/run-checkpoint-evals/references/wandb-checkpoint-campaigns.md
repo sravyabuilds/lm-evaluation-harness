@@ -28,10 +28,11 @@ Hash `.metadata` and use the resulting immutable revision from
 
 Key each ledger item by W&B run ID, canonical checkpoint path, checkpoint
 content revision, harness commit, suite hash, and seeds. Track `discovered`,
-`ready`, `exporting`, `evaluating`, `validated`, `sheet_written`, and `failed`
-states with timestamps and output paths. Reconcile the ledger with existing
-exports, shard JSONs, validated workbooks, and sheet rows after a restart so a
-checkpoint is not evaluated or inserted twice.
+`ready`, `exporting`, `evaluating`, `validated`, `plotted`, `published`,
+`sheet_written`, and `failed` states with timestamps and output paths. Reconcile
+the ledger with existing exports, model-local summaries, refresh receipts, W&B
+artifacts, and requested sheet rows after a restart so a checkpoint is not
+evaluated, published, or inserted twice.
 
 ## Schedule and monitor
 
@@ -42,6 +43,9 @@ checkpoint is not evaluated or inserted twice.
   authorized and sandboxed. Disable all caches and preserve the campaign seeds.
 - Treat the monitor as persistent work. Keep its process, log, ledger, and PID
   on the shared mount so it can be inspected and resumed.
+- After selected results change, run the checked-in intermediate refresh
+  workflow. Plot and editable-report refreshes are the default; skip the report
+  only when the user explicitly requested `--no-intermediate-report`.
 - Send a heartbeat at least every 30 minutes while either W&B run is active or
   an evaluation is outstanding. Include run states, newest discovered steps,
   queued/running/validated counts, current shard progress, available GPUs, and

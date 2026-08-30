@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "domains": [
+    {
+      "id": "common_sense",
+      "label": "Common Sense",
+      "members": ["hellaswag", "piqa", "socialiqa", "winogrande"]
+    },
+    {
+      "id": "science",
+      "label": "Science",
+      "members": ["arc_easy", "arc_challenge"]
+    },
+    {
+      "id": "knowledge",
+      "label": "Knowledge",
+      "members": ["mmlu", "mmlu_redux", "mmlu_pro"]
+    },
+    {
+      "id": "math",
+      "label": "Math",
+      "members": ["gsm8k", "math"]
+    },
+    {
+      "id": "code_reasoning",
+      "label": "Code / Reasoning",
+      "members": ["bbh", "bbeh", "gpqa", "supergpqa"],
+      "display_members": ["bbh", "bbeh", "gpqa_main", "supergpqa"]
+    },
+    {
+      "id": "olmes_basic_skills",
+      "label": "OLMES Basic Skills",
+      "members": [
+        "arithmetic",
+        "coding",
+        "common_knowledge",
+        "logical_reasoning",
+        "string_operations",
+        "pattern"
+      ],
+      "source": "basic_skills_leaf_metrics"
+    }
+  ]
+}
