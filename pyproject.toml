@@ -177,6 +177,7 @@ ignore = [
 [tool.ruff.lint.isort]
 combine-as-imports = true
 known-first-party = ["lm_eval"]
+known-third-party = ["wandb", "wandb_workspaces"]
 lines-after-imports = 2
 
 [tool.ruff.lint.pydocstyle]

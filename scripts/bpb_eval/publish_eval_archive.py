@@ -670,7 +670,7 @@ def create_report(
     sources: list[dict[str, Any]],
     comparison: dict[str, Any],
 ) -> str:
-    import wandb  # noqa: I001 - lazy optional imports vary by local repo layout
+    import wandb
     import wandb_workspaces.reports.v2 as wr
 
     source_lines = "\n".join(
