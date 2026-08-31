@@ -187,7 +187,7 @@ def load_plot_config(path: Path) -> dict[str, Any]:
         raise ValueError("series must be a non-empty list")
     series = []
     seen_series = set()
-    role_counts = {role: 0 for role in ROLES}
+    role_counts = dict.fromkeys(ROLES, 0)
     for index, item in enumerate(raw_series):
         where = f"series[{index}]"
         if not isinstance(item, dict):
@@ -520,6 +520,10 @@ def _selected_metric(
         matches.append(row)
     if not matches:
         return None
+    if len(matches) > 1:
+        matching_kind = [row for row in matches if row.get("kind") == expected_kind]
+        if len(matching_kind) == 1:
+            matches = matching_kind
     if len(matches) > 1 and "task" not in selector:
         aggregate = [
             row

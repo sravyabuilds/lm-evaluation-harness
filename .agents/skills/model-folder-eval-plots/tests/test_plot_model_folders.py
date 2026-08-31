@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,6 +108,22 @@ def write_summary(model: Path, step: int, tokens: int | None = None) -> None:
 
 
 class PlotModelFoldersTests(unittest.TestCase):
+    def test_absolute_executable_preserves_virtualenv_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            interpreter = root / "python-real"
+            interpreter.write_text("", encoding="utf-8")
+            link = root / "venv" / "bin" / "python"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(interpreter)
+
+            resolved = MODULE._absolute_executable(
+                Path(os.path.relpath(link, start=Path.cwd()))
+            )
+
+            self.assertEqual(resolved, link.absolute())
+            self.assertTrue(resolved.is_symlink())
+
     def test_dry_run_discovers_metrics_and_both_axes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

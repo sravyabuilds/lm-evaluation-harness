@@ -657,6 +657,12 @@ def _default_plot_python() -> Path:
     return Path(sys.executable)
 
 
+def _absolute_executable(path: Path) -> Path:
+    """Return an absolute executable path without dereferencing venv symlinks."""
+
+    return Path(os.path.abspath(path.expanduser()))
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model_dirs", nargs="*", type=Path)
@@ -820,7 +826,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "configs": [str(path) for path in config_paths],
         }
 
-    harness_python = args.harness_python.expanduser().resolve()
+    harness_python = _absolute_executable(args.harness_python)
     if not harness_python.is_file() or not os.access(harness_python, os.X_OK):
         raise InputError(f"Harness Python is not executable: {harness_python}")
     plotter = harness_repo / "scripts/bpb_eval/plot_checkpoint_curves.py"

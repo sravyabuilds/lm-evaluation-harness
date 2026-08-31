@@ -270,7 +270,7 @@ def model_domain_rows(
         str(entry["json"].resolve()): entry for entry in validated["summaries"]
     }
     rows: list[dict[str, Any]] = []
-    observed: set[tuple[int, str, str]] = set()
+    observed: dict[tuple[int, str, str], tuple[str, float]] = {}
     with files["domain_metrics.csv"].open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         required = {
@@ -343,10 +343,13 @@ def model_domain_rows(
                 )
             key = (step, plot_kind, domain)
             if key in observed:
+                if observed[key] == (row["metric"], value):
+                    continue
                 raise ValueError(
-                    f"{files['domain_metrics.csv']}:{line_number}: duplicate {key}"
+                    f"{files['domain_metrics.csv']}:{line_number}: conflicting "
+                    f"duplicate {key}"
                 )
-            observed.add(key)
+            observed[key] = (row["metric"], value)
             rows.append(
                 {
                     "model_label": model["label"],
@@ -371,10 +374,11 @@ def model_domain_rows(
         for plot_kind in ("task_metrics", "bpb")
         for domain in DOMAIN_AVERAGES
     }
-    if observed != expected:
+    if set(observed) != expected:
         raise ValueError(
             f"{files['domain_metrics.csv']}: derived coverage mismatch; "
-            f"missing={sorted(expected - observed)}, extra={sorted(observed - expected)}"
+            f"missing={sorted(expected - set(observed))}, "
+            f"extra={sorted(set(observed) - expected)}"
         )
     return rows, files
 

@@ -38,6 +38,27 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[4]
 
 
+def _absolute_executable(path: Path) -> Path:
+    """Return an absolute executable path without dereferencing venv symlinks."""
+
+    return Path(os.path.abspath(path.expanduser()))
+
+
+def _primary_model_dir(primary: dict[str, Any]) -> Path:
+    for key in ("output_model_dir", "model_dir"):
+        value = primary.get(key)
+        if isinstance(value, str) and value:
+            return Path(value)
+    segments = primary.get("segments")
+    if isinstance(segments, list) and segments:
+        last_segment = segments[-1]
+        if isinstance(last_segment, dict):
+            value = last_segment.get("model_dir")
+            if isinstance(value, str) and value:
+                return Path(value)
+    raise RefreshError("Primary plot series has no model output directory")
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -521,7 +542,7 @@ def refresh(
         item for item in primary_config["series"] if item["role"] == "primary"
     )
     refresh_root = (
-        Path(primary["model_dir"])
+        _primary_model_dir(primary)
         / "evals"
         / "refreshes"
         / str(config["comparison_name"])
@@ -601,14 +622,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
-    python = args.python.expanduser().resolve()
+    python = _absolute_executable(args.python)
     if not python.is_file() or not os.access(python, os.X_OK):
         raise SystemExit(f"error: Python is not executable: {python}")
     configured_publish_python = args.publish_python or os.environ.get(
         "WANDB_EVAL_PUBLISH_PYTHON"
     )
     publish_python = (
-        Path(configured_publish_python).expanduser().resolve()
+        _absolute_executable(Path(configured_publish_python))
         if configured_publish_python
         else python
     )

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -91,6 +92,48 @@ def write_selected_summary(
 
 
 class RefreshIntermediateOutputsTests(unittest.TestCase):
+    def test_absolute_executable_preserves_virtualenv_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            interpreter = root / "python-real"
+            interpreter.write_text("", encoding="utf-8")
+            link = root / "venv" / "bin" / "python"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(interpreter)
+
+            resolved = MODULE._absolute_executable(
+                Path(os.path.relpath(link, start=Path.cwd()))
+            )
+
+            self.assertEqual(resolved, link.absolute())
+            self.assertTrue(resolved.is_symlink())
+
+    def test_segmented_primary_series_uses_last_model_dir_for_refresh(self) -> None:
+        primary = {
+            "role": "primary",
+            "segments": [
+                {"model_dir": "/models/parent"},
+                {"model_dir": "/models/resumed"},
+            ],
+        }
+
+        primary_model_dir = MODULE._primary_model_dir(primary)
+
+        self.assertEqual(primary_model_dir, Path("/models/resumed"))
+
+    def test_primary_series_prefers_explicit_output_model_dir(self) -> None:
+        primary = {
+            "role": "primary",
+            "output_model_dir": "/models/output",
+            "segments": [{"model_dir": "/models/resumed"}],
+        }
+
+        self.assertEqual(MODULE._primary_model_dir(primary), Path("/models/output"))
+
+    def test_primary_series_requires_output_model_dir(self) -> None:
+        with self.assertRaisesRegex(MODULE.RefreshError, "no model output directory"):
+            MODULE._primary_model_dir({"role": "primary", "segments": []})
+
     def test_snapshot_uses_only_complete_checkpoints(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

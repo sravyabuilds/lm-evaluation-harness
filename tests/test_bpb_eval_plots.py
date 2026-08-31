@@ -189,8 +189,60 @@ def test_plot_data_rejects_an_ambiguous_leaf_only_metric(tmp_path):
     _write_summary(reference, 20)
     config = load_plot_config(_write_config(tmp_path, primary, reference))
 
-    with pytest.raises(ValueError, match="Metric selector.*ambiguous"):
+    with pytest.raises(ValueError, match=r"Metric selector.*ambiguous"):
         build_plot_data(config)
+
+
+def test_plot_data_prefers_typed_benchmark_row_for_single_family_duplicate(tmp_path):
+    primary = tmp_path / "primary"
+    reference = tmp_path / "reference"
+    for model_dir, value in ((primary, 0.51), (reference, 0.49)):
+        summary_path = _write_summary(model_dir, 20, task_value=value)
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        metrics = summary["evaluations"][0]["metrics"]
+        benchmark_task = next(
+            row for row in metrics if row.get("kind") == "task_metric"
+        )
+        benchmark_bpb = next(row for row in metrics if row.get("kind") == "bpb")
+        benchmark_task["task"] = "hellaswag"
+        benchmark_bpb["task"] = "hellaswag"
+        metrics.extend(
+            [
+                {
+                    "task": "hellaswag",
+                    "metric": "acc_norm",
+                    "filter": "none",
+                    "value": value,
+                    "scope": "task",
+                },
+                {
+                    "task": "hellaswag",
+                    "metric": "bpb",
+                    "filter": "none",
+                    "value": 1.5,
+                    "scope": "task",
+                },
+            ]
+        )
+        summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    config_path = _write_config(tmp_path, primary, reference)
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["benchmarks"][0]["task_metric"]["task"] = "hellaswag"
+    config["benchmarks"][0]["bpb_metric"] = {
+        "metric": "bpb",
+        "filter": "none",
+        "task": "hellaswag",
+    }
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    rows, _ = build_plot_data(load_plot_config(config_path))
+
+    task_values = [
+        row["value"]
+        for row in rows
+        if row["plot_kind"] == "task_metrics" and row["point_kind"] == "series"
+    ]
+    assert task_values == [0.51, 0.49]
 
 
 def test_generate_plots_writes_versioned_outputs_under_primary_evals(tmp_path):

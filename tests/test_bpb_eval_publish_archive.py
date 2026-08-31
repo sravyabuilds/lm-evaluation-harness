@@ -86,3 +86,29 @@ def test_domain_archive_rejects_missing_coverage(tmp_path):
 
     with pytest.raises(ValueError, match="derived coverage mismatch"):
         model_domain_rows(validated)
+
+
+def test_domain_archive_deduplicates_identical_shared_parent_rows(tmp_path):
+    validated = _validated_with_domain_files(tmp_path)
+    metrics = tmp_path / "domain_metrics.csv"
+    lines = metrics.read_text(encoding="utf-8").splitlines()
+    metrics.write_text("\n".join([*lines, lines[1]]) + "\n", encoding="utf-8")
+
+    rows, _ = model_domain_rows(validated)
+
+    assert len(rows) == 12
+
+
+def test_domain_archive_rejects_conflicting_shared_parent_rows(tmp_path):
+    validated = _validated_with_domain_files(tmp_path)
+    metrics = tmp_path / "domain_metrics.csv"
+    with metrics.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    duplicate = dict(rows[0])
+    duplicate["value"] = str(float(duplicate["value"]) + 0.1)
+    with metrics.open("a", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=rows[0])
+        writer.writerow(duplicate)
+
+    with pytest.raises(ValueError, match="conflicting duplicate"):
+        model_domain_rows(validated)
